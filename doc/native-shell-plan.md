@@ -181,7 +181,7 @@ As built (item 4):
 - Not yet checked: the page-label and OPDS lists on a device with that content,
   night mode and the iPad.
 
-## Phase 3: popups on the page
+## Phase 3: popups on the page (highlight actions done 2026-12-13)
 
 - **Highlight actions**: the menu after selecting text (highlight, note,
   dictionary, copy, share, search) becomes the native edit menu
@@ -199,6 +199,25 @@ As built (item 4):
   (`DictQuickLookup`) move to a native sheet.
 
 Size: medium.
+
+As built (highlight actions):
+
+- `platform/ios/EditMenu.swift`: the system edit menu (`UIEditMenuInteraction`)
+  on a see-through view over SDL's view, pointed at the selection. Lua sends the
+  items and the selection's rectangle in KOReader's screen pixels, with the
+  screen size, so the mapping holds whatever scale the framebuffer uses. Choices
+  and dismissals come back on bridge channel `EDIT_MENU` (16), tagged with the
+  menu's number. A menu opened from another waits for the first to go. Also
+  `ko_ios_share_text`, the system share sheet, so iOS now has "Share Text".
+- `frontend/ui/widget/nativeeditmenu.lua`: an unpainted widget on the stack
+  while the menu is up; a tap, hold or swipe on the page closes it, as tapping
+  outside the old dialog did.
+- `ReaderHighlight:onShowHighlightMenu` shows every enabled action from
+  `_highlight_buttons`, plugins' included. Tapping a highlight shows Note,
+  Style, Color, Details, Adjust (KOReader's dialog with the boundary arrows),
+  More… (the text actions) and Delete.
+- Not available in the edit menu: the hold actions on Dictionary and Search.
+  Not yet checked: PDFs, night mode, the iPad and the open Duo.
 
 ## Phase 4: native library
 

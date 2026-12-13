@@ -9,6 +9,7 @@ local Geom = require("ui/geometry")
 local GestureDetector = require("device/gesturedetector")
 local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
+local NativeEditMenu = require("ui/widget/nativeeditmenu")
 local Notification = require("ui/widget/notification")
 local SpinWidget = require("ui/widget/spinwidget")
 local TextViewer = require("ui/widget/textviewer")
@@ -1392,7 +1393,10 @@ function ReaderHighlight:showHighlightNoteOrDialog(index)
     end
 end
 
-function ReaderHighlight:showHighlightDialog(index)
+function ReaderHighlight:showHighlightDialog(index, classic)
+    if not classic and NativeEditMenu.wanted() then
+        return self:showNativeHighlightDialog(index)
+    end
     local item = self.ui.annotation.annotations[index]
     local change_boundaries_enabled = not item.text_edited
     local start_prev, start_next, end_prev, end_next = "◁▒▒", "▷☓▒", "▒☓◁", "▒▒▷"
@@ -1535,6 +1539,10 @@ function ReaderHighlight:onShowHighlightMenu(index)
         return
     end
 
+    if NativeEditMenu.wanted() then
+        return self:showNativeHighlightMenu(index)
+    end
+
     local highlight_buttons = {{}}
 
     local columns = 2
@@ -1563,6 +1571,79 @@ function ReaderHighlight:onShowHighlightMenu(index)
     -- NOTE: Disable merging for this update,
     --       or the buggy Sage kernel may alpha-blend it into the page (with a bogus alpha value, to boot)...
     UIManager:show(self.highlight_dialog, "[ui]")
+end
+
+--- The selection's (or highlight's) rectangle on screen, for a native menu.
+function ReaderHighlight:_getSelectionRect(index)
+    local boxes = index and self:getHighlightVisibleBoxes(index)
+        or (self.selected_text and (self.selected_text.sboxes or self.selected_text.pboxes))
+    if boxes == nil or #boxes == 0 then return end
+    local rect
+    for _, box in ipairs(boxes) do
+        if self.ui.paging then
+            local page = index and self.ui.annotation.annotations[index].pos0.page or self.selected_text.pos0.page
+            box = self.view:pageToScreenTransform(page, box)
+        end
+        if box then
+            rect = rect and rect:combine(box) or Geom:new{ x = box.x, y = box.y, w = box.w, h = box.h }
+        end
+    end
+    return rect
+end
+
+--- The text actions as the system edit menu, at the selection.
+function ReaderHighlight:showNativeHighlightMenu(index)
+    local items = {}
+    for _, fn_button in ffiUtil.orderedPairs(self._highlight_buttons) do
+        local button = fn_button(self, index)
+        if (not button.show_in_highlight_dialog_func or button.show_in_highlight_dialog_func())
+                and button.enabled ~= false and button.callback then
+            table.insert(items, { title = button.text, callback = button.callback })
+        end
+    end
+    local menu
+    menu = NativeEditMenu:new{
+        rect = self:_getSelectionRect(index),
+        items = items,
+        on_dismiss = function()
+            if self.highlight_dialog == menu then
+                self.highlight_dialog = nil
+            end
+            if self.hold_pos then
+                self:clear()
+            end
+        end,
+    }
+    -- Once an item is chosen the menu has gone, but highlight_dialog stays set
+    -- as long as upstream's dialog would stay open: Translate, for one, keeps
+    -- the highlight while it is. Closing a closed widget does nothing.
+    self.highlight_dialog = menu
+    UIManager:show(menu)
+end
+
+--- What can be done with a highlight, as the system edit menu.
+function ReaderHighlight:showNativeHighlightDialog(index)
+    local item = self.ui.annotation.annotations[index]
+    local items = {
+        { title = _("Note"), callback = function() self:editNote(index) end },
+        { title = C_("Highlight", "Style"), callback = function() self:editHighlightStyle(index) end },
+    }
+    if item.drawer ~= "invert" then
+        table.insert(items, { title = C_("Highlight", "Color"), callback = function() self:editHighlightColor(index) end })
+    end
+    table.insert(items, { title = _("Details"), callback = function() self.ui.bookmark:showBookmarkDetails(index) end })
+    if not item.text_edited then
+        table.insert(items, { title = _("Adjust"), callback = function() self:showHighlightDialog(index, true) end })
+    end
+    table.insert(items, { title = _("More…"), callback = function()
+        self.selected_text = util.tableDeepCopy(item)
+        self:onShowHighlightMenu(index)
+    end })
+    table.insert(items, { title = _("Delete"), destructive = true, callback = function() self:deleteHighlight(index) end })
+    UIManager:show(NativeEditMenu:new{
+        rect = self:_getSelectionRect(index),
+        items = items,
+    })
 end
 
 function ReaderHighlight:_getDialogAnchor(dialog, index)

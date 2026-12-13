@@ -248,6 +248,18 @@ if isIOS then
     end
 
     ffi.cdef[[
+        void ko_ios_share_text(const char *text);
+    ]]
+
+    --- Shares text through the system share sheet (EditMenu.swift).
+    Device.canShareText = yes
+    function Device:doShareText(text)
+        if text and text ~= "" then
+            ffi.C.ko_ios_share_text(text)
+        end
+    end
+
+    ffi.cdef[[
         void ko_ios_dictionary_show(const char *term);
         bool ko_ios_dictionary_is_open(void);
     ]]
