@@ -80,8 +80,9 @@ the middle of the page. Page-turn taps and swipes stay as they are.
   `ShowMenu`, `GotoPercent`. A plugin that listens for those events keeps working.
 - **Data**: a small Lua module collects title, page, chapter and time left from
   the same places `ReaderFooter` reads them, and sends a snapshot on page turns.
-- **The on-page status line** (`ReaderFooter`) stays as an option. Its default on
-  iOS changes to off once the bottom bar shows the same information.
+- **The on-page status line** (`ReaderFooter`) is off by default on iOS once the
+  bottom bar ships (decided 2026-12-12). It stays available in settings, and an
+  existing setting someone turned on is kept.
 - **The top and bottom tap zones** open the bars instead of the menu and settings
   sheet directly. Both stay one tap away in the bars.
 - **iPhone Duo**: bars sit clear of the fold when open. Closed, they go vertical
@@ -128,14 +129,56 @@ Size: large, mostly in the TOC and bookmarks.
 
 Size: medium.
 
-## Phase 4: library and book screens
+## Phase 4: native library
 
-- **Book details and end-of-book** (`BookInfo`, `BookStatusWidget`) as native
-  sheets.
-- **File browser**: a native list or grid with covers from Cover Browser's
-  database, only if Bookshelf isn't used as the library (see open questions).
+A native library replaces KOReader's file browser as the home screen (decided
+2026-12-12). It takes its ideas from the Bookshelf plugin
+(AndyHazz/bookshelf.koplugin), but uses this app's own look: the same bars,
+sheets, type and symbols as phases 1–3, not Bookshelf's wood, planks, theme
+packs or art. It is written from scratch; no Bookshelf code or assets are copied
+(it is AGPL, and its theme packs are sold separately).
 
-Size: medium to large, depending on the library decision.
+What it shows:
+
+- **Home**: a "Continue reading" row of recent books with progress, then shelves.
+- **Shelves**: by series, author, genre, collection and folder, each a
+  horizontal row of covers; tapping a shelf's title opens all of it.
+- **Three views**: a grid of covers, a list with title, author and progress, and
+  a series view that stacks each series as one cover with a count. Bookshelf's
+  spine view is left out for now.
+- **Book card**: a sheet with cover, title, author, series and number, blurb,
+  rating, progress, pages and last read, with Read, Mark as finished, Add to
+  collection, Book details and Delete. Plugins' own actions for a book show in
+  its More menu.
+- **Search, sort and filter**: a search field in the bar; sort by recent, title,
+  author or series; filter by unread, reading or finished.
+- **iPad and open Duo**: a sidebar of shelves next to the covers.
+- **Book details and end-of-book** (`BookInfo`, `BookStatusWidget`) become
+  native sheets too.
+
+Where the data comes from, all of it unchanged:
+
+- **Covers and metadata**: Cover Browser's database (`bookinfo_cache.sqlite3`,
+  built by `BookInfoManager`). Books it hasn't scanned yet are scanned in the
+  background, as Cover Browser does now.
+- **Progress, status and rating**: each book's `.sdr` settings, through
+  `DocSettings`.
+- **Recent books and collections**: `ReadHistory` and `ReadCollection`.
+- **Folders**: the home folder set in KOReader, plus folders added with the iOS
+  file picker.
+
+Lua collects these into a snapshot and sends it once, then sends changes; Swift
+loads covers from the database itself so they aren't passed through the bridge.
+Opening a book sends the path back to Lua, which opens it as now.
+
+KOReader's file browser stays one tap away (More > File browser) for file
+operations the library doesn't cover, and for plugins that add to it. Bookshelf
+can still be installed and chosen as the start screen by anyone who wants it.
+
+Later, not in this phase: Calibre and OPDS catalogues as shelves, Hardcover, and
+Bookshelf's custom-source API for plugins.
+
+Size: large.
 
 ## Not planned
 
@@ -143,8 +186,3 @@ Size: medium to large, depending on the library decision.
   progress sync, FB2 and DjVu.
 - Rewriting third-party plugins. They keep working; a native version of one is
   separate work for that plugin.
-
-## Open questions
-
-- **Library**: keep Bookshelf as the library, or build a native one in phase 4?
-- **On-page status line**: off by default once the bottom bar exists, or kept on?
