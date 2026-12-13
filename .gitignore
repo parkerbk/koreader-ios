@@ -51,3 +51,4 @@ i18n
 *.ipa
 *.pkg
 *.xcarchive
+graphify-out/
