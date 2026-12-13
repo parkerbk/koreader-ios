@@ -174,6 +174,10 @@ function ReaderNativeBars:timeLeftText(pageno)
         left = self.ui.document:getTotalPagesLeft(pageno)
     end
     if not left or left <= 0 then return "" end
+    if left * avg_time < 60 then
+        -- The clock format would read 00:00.
+        return in_chapter and _("Under a minute left in chapter") or _("Under a minute left in book")
+    end
     local time = statistics:getTimeForPages(left)
     if not time then return "" end
     if in_chapter then

@@ -65,6 +65,8 @@ targets:
         type: file
       - path: platform/ios/ReaderBars.swift
         type: file
+      - path: platform/ios/NativeList.swift
+        type: file
       - path: platform/ios/AppIcon.icon
         type: file
         buildPhase: resources

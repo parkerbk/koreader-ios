@@ -805,6 +805,9 @@ function ReaderToc:expandParentNode(index)
 end
 
 function ReaderToc:onShowToc()
+    if Device:hasNativeMenu() and not self.native_list_skip then
+        return require("apps/reader/modules/readernativelists").showToc(self)
+    end
     if self.view:shouldInvertBiDiLayoutMirroring() then
         BD.invert()
     end

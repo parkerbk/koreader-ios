@@ -6,3 +6,7 @@
 
 /* ios_filepicker.m */
 UIWindow *ko_ios_main_window(void);
+UIViewController *ko_ios_top_view_controller(void);
+
+/* ios_menu.m */
+bool ko_ios_menu_transitioning(void);

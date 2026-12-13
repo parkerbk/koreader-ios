@@ -116,7 +116,7 @@ As built:
 - Follow-up: Aa opens the settings sheet on its first tab; it could open on
   the font tab.
 
-## Phase 2: lists
+## Phase 2: lists (items 1–3 done 2026-12-13)
 
 A native list for `Menu` widgets whose rows are plain text. 16 files in
 `frontend` and `plugins` use `Menu`, so one native list covers many screens.
@@ -135,6 +135,30 @@ In order:
    choosers when their rows are plain.
 
 Size: large, mostly in the TOC and bookmarks.
+
+As built (items 1–3):
+
+- `platform/ios/NativeList.swift`: one SwiftUI sheet for every list. Lua sends a
+  JSON snapshot (rows, row and swipe actions, menu, current row) through
+  `ko_ios_list_show`; taps and actions come back on bridge channel `LIST` (8).
+  Rows can be a tree (TOC) or plain, carry a symbol, detail, caption and page,
+  and can bold a part of the title (search matches). The sheet has a search
+  field, a Close button and a More menu, both of which move to the side strip on
+  the closed Duo. It steps aside while one of KOReader's own widgets is above
+  it, and comes back if UIKit takes it down along with another sheet.
+- `frontend/ui/widget/nativelist.lua`: the unpainted Lua widget that owns the
+  sheet while it is on UIManager's stack.
+- `frontend/apps/reader/modules/readernativelists.lua`: builds the TOC,
+  bookmarks and search results lists. Each list's More menu has a
+  "KOReader list" item that opens KOReader's own list.
+- Hooks: `ReaderToc:onShowToc`, `ReaderBookmark:onShowBookmark` and
+  `ReaderSearch:onShowFindAllResults` hand off to the native list when the
+  device has the native menu.
+- Bookmarks: tap jumps, swipe to delete or edit the note (native editor),
+  context menu adds Details. The list refreshes after each change.
+- Search results: tapping a result jumps to it; the result navigator's counter
+  reopens the list on the current result.
+- Not yet checked: night mode and the iPad. Still to do: item 4.
 
 ## Phase 3: popups on the page
 

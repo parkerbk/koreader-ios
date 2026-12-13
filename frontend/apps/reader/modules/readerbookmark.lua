@@ -656,6 +656,9 @@ end
 -- bookmark list, dialogs
 
 function ReaderBookmark:onShowBookmark()
+    if Device:hasNativeMenu() and not self.native_list_skip then
+        return require("apps/reader/modules/readernativelists").showBookmarks(self)
+    end
     self.sorting_mode = G_reader_settings:readSetting("bookmarks_items_sorting") or "page"
     self.is_reverse_sorting = G_reader_settings:isTrue("bookmarks_items_reverse_sorting")
     local bookmarks_items_show_color = G_reader_settings:isTrue("bookmarks_items_show_color")

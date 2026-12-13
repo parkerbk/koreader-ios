@@ -819,6 +819,12 @@ function ReaderSearch:onShowFindAllResults(not_cached)
         end
     end
 
+    if Device:hasNativeMenu() then
+        require("apps/reader/modules/readernativelists").showSearchResults(self)
+        self:showErrorNotification(#self.findall_results)
+        return
+    end
+
     local invert_layout = self.ui.view:shouldInvertBiDiLayoutMirroring()
     if invert_layout then
         BD.invert()
