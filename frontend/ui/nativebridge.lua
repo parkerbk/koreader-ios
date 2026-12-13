@@ -26,6 +26,7 @@ local NativeBridge = {
     LIST = 8,   -- NativeList.swift: table of contents, bookmarks, search results
     EDIT_MENU = 16, -- EditMenu.swift: the edit menu at a selection
     GOTO = 32,  -- GotoSheet.swift: go to a page
+    RICH = 64,  -- RichSheet.swift: footnotes, Wikipedia results
 
     handlers = {}, -- channel -> { [fn] = true }
     stack_watchers = {}, -- fn -> true

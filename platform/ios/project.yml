@@ -71,6 +71,8 @@ targets:
         type: file
       - path: platform/ios/GotoSheet.swift
         type: file
+      - path: platform/ios/RichSheet.swift
+        type: file
       - path: platform/ios/AppIcon.icon
         type: file
         buildPhase: resources

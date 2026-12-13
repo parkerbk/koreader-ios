@@ -1579,6 +1579,35 @@ function ReaderLink:showAsFootnotePopup(link, neglect_current_location)
         end
     end
 
+    if Device:hasNativeMenu() then
+        local NativeRichSheet = require("ui/widget/nativerichsheet")
+        local sheet
+        sheet = NativeRichSheet:new{
+            key = "footnote:" .. tostring(link.xpointer or link),
+            title = _("Footnote"),
+            html = html,
+            compact = true,
+            actions = {
+                {
+                    title = _("Go to footnote"),
+                    symbol = "arrow.down.to.line",
+                    primary = true,
+                    callback = function()
+                        sheet:close()
+                        self:onGotoLink(link, neglect_current_location)
+                    end,
+                },
+            },
+            on_close = function()
+                if close_callback then
+                    close_callback()
+                end
+            end,
+        }
+        UIManager:show(sheet)
+        return true
+    end
+
     -- We give FootnoteWidget the document margins and font size, so
     -- it can base its own values on them (note that this can look
     -- misaligned when floating punctuation is enabled, as margins then

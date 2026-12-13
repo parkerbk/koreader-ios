@@ -181,7 +181,7 @@ As built (item 4):
 - Not yet checked: the page-label and OPDS lists on a device with that content,
   night mode and the iPad.
 
-## Phase 3: popups on the page (highlight actions done 2026-12-13)
+## Phase 3: popups on the page (done 2026-12-13)
 
 - **Highlight actions**: the menu after selecting text (highlight, note,
   dictionary, copy, share, search) becomes the native edit menu
@@ -218,6 +218,38 @@ As built (highlight actions):
   More… (the text actions) and Delete.
 - Not available in the edit menu: the hold actions on Dictionary and Search.
   Not yet checked: PDFs, night mode, the iPad and the open Duo.
+
+As built (go to page, footnotes, notes, lookups):
+
+- `platform/ios/GotoSheet.swift`: the go-to sheet, opened from the page
+  number in the bottom bar and by the "Go to" and "Skim" actions. Chapter and
+  position, a slider that turns pages as it moves, previous and next page
+  buttons, a "Page or %" field, "Back to page N" once the page has moved, and a
+  Pin menu (pin this page, go to the pinned page). Bridge channel `GOTO` (32);
+  `readernativegoto.lua` does the work through `ReaderGoto`.
+- `platform/ios/RichSheet.swift`: a sheet of formatted text, bridge channel
+  `RICH` (64), with Lua's side in `nativerichsheet.lua` (stepping aside under
+  KOReader's widgets and one owner of the sheet, as the list sheet does). HTML
+  is turned into attributed text by UIKit's HTML import, links removed; it can
+  be selected and copied. Actions go in the toolbar or under More, with
+  optional previous and next arrows.
+- Footnotes (`ReaderLink`, when "Show footnotes in popup" is on): the note in
+  the sheet at a short detent, with "Go to footnote". Closing clears the link's
+  marker, as before.
+- Note editing: no new work. Highlight notes already use the native text box
+  (`NativeDialogs` takes `allow_newline` input dialogs). The full-screen
+  editors (style tweaks, the Text editor plugin) stay KOReader's: they need a
+  monospace font, their own buttons and checks.
+- Lookups: on iOS, dictionary lookups go to Apple's dictionary, so
+  `DictQuickLookup` only shows Wikipedia here. `nativedictmirror.lua` shows the
+  current result in the rich sheet while KOReader's window stays on the stack,
+  unpainted, doing the work: result arrows, Full article (large detent, stacked
+  above the intro), Save as EPUB, other languages and plugin buttons. Closing
+  a lookup made from a selection brings back the highlight menu, as KOReader's
+  dialog stays under the popup.
+- Not yet checked: night mode in the sheets, the iPad and the open Duo, a
+  dictionary result in the sheet (iOS always uses Apple's dictionary, so
+  KOReader's own would only show if that changes), and footnotes in PDFs.
 
 ## Phase 4: native library
 

@@ -464,6 +464,7 @@ function DictQuickLookup:init()
 
     -- Different sets of buttons whether fullpage or not
     local buttons = self:buildButtonLayout()
+    self.native_button_rows = buttons -- for the native sheet (nativedictmirror.lua)
     -- Bottom buttons get a bit less padding so their line separators
     -- reach out from the content to the borders a bit more
     local buttons_padding = Size.padding.default
@@ -1343,6 +1344,9 @@ function DictQuickLookup:update()
     UIManager:setDirty(self, function()
         return "partial", self.dict_frame.dimen
     end)
+    if self.native_sheet then
+        require("ui/widget/nativedictmirror").refresh(self)
+    end
 end
 
 function DictQuickLookup:onSetTemporaryLargeWindowMode()
@@ -1396,6 +1400,9 @@ function DictQuickLookup:getInitialVisibleArea()
 end
 
 function DictQuickLookup:onCloseWidget()
+    if self.native_sheet then
+        require("ui/widget/nativedictmirror").detach(self)
+    end
     -- Our TextBoxWidget/HtmlBoxWidget/TextWidget/ImageWidget are proper child widgets,
     -- so this event will propagate to 'em, and they'll free their resources.
 
@@ -1428,6 +1435,11 @@ function DictQuickLookup:onCloseWidget()
 end
 
 function DictQuickLookup:onShow()
+    local NativeDictMirror = require("ui/widget/nativedictmirror")
+    if NativeDictMirror.wanted(self) then
+        NativeDictMirror.attach(self)
+        return true
+    end
     UIManager:setDirty(self, function()
         return "flashui", self.dict_frame.dimen
     end)
