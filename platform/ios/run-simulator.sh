@@ -45,15 +45,15 @@ done
 ln -sf libSDL3.0.dylib "${WORK}/libs/libSDL3.dylib"
 
 mkdir -p "${WORK}/obj"
-xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios17.0-simulator -sdk "${SDK_PATH}" \
+xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios18.0-simulator -sdk "${SDK_PATH}" \
     -parse-as-library -wmo -Onone -g -module-name KOReader \
     -import-objc-header platform/ios/KOReader-Bridging-Header.h -I "${BUILD_DIR}/staging/include" \
     -c platform/ios/*.swift -o "${WORK}/obj/swift.o"
-xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -isysroot "${SDK_PATH}" \
+xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -isysroot "${SDK_PATH}" \
     -fobjc-arc -O1 -g -L "${SDK_PATH}/usr/lib/swift" \
     -I "${BUILD_DIR}/staging/include" -I "${BUILD_DIR}/staging/include/luajit-2.1" \
     -L "${WORK}/libs" -lluajit -lSDL3 -lbz2 \
-    -framework AVFoundation -framework Foundation -framework MediaPlayer -framework UIKit -framework CoreFoundation \
+    -framework AVFoundation -framework Foundation -framework SwiftUI -framework MediaPlayer -framework UIKit -framework CoreFoundation \
     -framework CoreGraphics -framework CoreLocation -framework CoreText -framework UniformTypeIdentifiers \
     -Wl,-headerpad_max_install_names -Wl,-rpath,@executable_path/Frameworks \
     -o "${APP}/KOReader" platform/ios/ios_*.m platform/ios/ios_exit.c "${WORK}/obj/swift.o"

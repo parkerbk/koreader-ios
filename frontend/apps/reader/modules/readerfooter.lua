@@ -597,7 +597,8 @@ function ReaderFooter:init()
         self.footer_text,
     }
     self:updateFooterContainer()
-    self.mode = G_reader_settings:readSetting("reader_footer_mode") or self.mode
+    -- On iOS the native bottom bar shows this, so the status line starts off.
+    self.mode = G_reader_settings:readSetting("reader_footer_mode") or (Device:hasNativeMenu() and self.mode_list.off) or self.mode
     if self.has_no_mode and self.settings.disable_progress_bar then
         self.mode = self.mode_list.off
         self.view.footer_visible = false

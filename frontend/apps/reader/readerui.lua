@@ -459,6 +459,9 @@ function ReaderUI:init()
         view = self.view,
         ui = self,
     })
+    if Device:hasNativeMenu() then
+        self:registerModule("nativebars", require("apps/reader/modules/readernativebars"):new{ view = self.view, ui = self })
+    end
 
     -- koreader plugins
     for _, plugin_module in ipairs(PluginLoader:loadPlugins()) do

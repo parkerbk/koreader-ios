@@ -22,6 +22,7 @@ local NativeBridge = {
     -- Channels are bits, and match the ones the native screens notify.
     MENU = 1,   -- ios_menu.m: the menu and settings sheets
     DIALOG = 2, -- ios_dialog.m: alerts and forms
+    BARS = 4,   -- ReaderBars.swift: the reader's top and bottom bars
 
     handlers = {}, -- channel -> { [fn] = true }
     stack_watchers = {}, -- fn -> true

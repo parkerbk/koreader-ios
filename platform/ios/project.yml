@@ -2,7 +2,7 @@ name: KOReader
 options:
   bundleIdPrefix: com.bparker2003
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "18.0"
   createIntermediateGroups: true
   developmentLanguage: en
   # The project lives at the repo root so paths in `sources`/`scripts`
@@ -23,7 +23,7 @@ settings:
     ONLY_ACTIVE_ARCH: YES
     ARCHS: arm64
     VALID_ARCHS: arm64
-    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     # Personal team / free-cert signing: leave team blank so each user
     # can fill it in via the Xcode UI. Manual style avoids the
     # capabilities-spam Xcode does under Automatic.
@@ -62,6 +62,8 @@ targets:
       - path: platform/ios/ios_kokoro.m
         type: file
       - path: platform/ios/NativeBridge.swift
+        type: file
+      - path: platform/ios/ReaderBars.swift
         type: file
       - path: platform/ios/AppIcon.icon
         type: file

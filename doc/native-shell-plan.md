@@ -68,7 +68,7 @@ Moved to phase 1: the native host over the page (a `UIHostingController` layer
 above SDL's view, following night mode and the Duo's fold and camera areas). It
 has nothing to show until the bars exist, so it is built and tested with them.
 
-## Phase 1: reader bars
+## Phase 1: reader bars (done 2026-12-13)
 
 An Apple Books–style pair of bars over the page, shown and hidden with a tap in
 the middle of the page. Page-turn taps and swipes stay as they are. They are
@@ -93,6 +93,28 @@ the first screen on the native host over the page, which this phase adds.
   where the system moves bars to the side.
 
 Size: medium.
+
+As built:
+
+- `platform/ios/ReaderBars.swift` hosts a SwiftUI `NavigationStack` in a
+  `UIHostingController` over SDL's view. Its container swallows the touches
+  SwiftUI leaves, so a tap that closes the bars never turns the page.
+  `frontend/apps/reader/modules/readernativebars.lua` sends the snapshot as JSON
+  and drains button actions on bridge channel 4 (`BARS`).
+- `containerBackground(.clear, for: .navigation)` needs iOS 18, so the
+  deployment target is now 18.0.
+- The middle tap wraps KOReader's own `tap_forward` zone instead of adding one,
+  so its overrides stay. With the status line off, a tap on the footer area
+  opens the bars too.
+- The bookmark button's state comes from `view.dogear_visible`.
+- Time left uses the statistics plugin. On a chapter's last page it shows the
+  time left in the book; with nothing left it shows nothing.
+- Checked in the simulator on the closed and open Duo and an iPad Pro: every
+  button, the slider and dismissing. Not yet on a device.
+- Follow-up: on the open Duo the bottom panel is centred across the fold. Place
+  it in one half using the fold's reserved region (iOS 27.1 SDK).
+- Follow-up: Aa opens the settings sheet on its first tab; it could open on
+  the font tab.
 
 ## Phase 2: lists
 
