@@ -1,3 +1,4 @@
+local Device = require("device")
 local Event = require("ui/event")
 local Geom = require("ui/geometry")
 local InputDialog = require("ui/widget/inputdialog")
@@ -30,7 +31,19 @@ function ReaderGoto:addToMainMenu(menu_items)
     }
 end
 
+--- The native go-to sheet stands in for both the dialog and skimming.
+function ReaderGoto:showNativeGoto()
+    if self.native_goto then return true end
+    local ReaderNativeGoto = require("apps/reader/modules/readernativegoto")
+    self.native_goto = ReaderNativeGoto:new{ ui = self.ui, goto_module = self }
+    UIManager:show(self.native_goto)
+    return true
+end
+
 function ReaderGoto:onShowGotoDialog()
+    if Device:hasNativeMenu() then
+        return self:showNativeGoto()
+    end
     local curr_page = self.ui:getCurrentPage()
     local input_hint
     if self.ui.pagemap and self.ui.pagemap:wantsPageLabels() then
@@ -122,6 +135,9 @@ x for an absolute page number
 end
 
 function ReaderGoto:onShowSkimtoDialog()
+    if Device:hasNativeMenu() then
+        return self:showNativeGoto()
+    end
     self.skimto = SkimToWidget:new{
         ui = self.ui,
         callback_switch_to_goto = function()
@@ -136,8 +152,8 @@ function ReaderGoto:close()
     UIManager:close(self.goto_dialog)
 end
 
-function ReaderGoto:gotoPage()
-    local page_number = self.goto_dialog:getInputText()
+function ReaderGoto:gotoPage(text)
+    local page_number = text or self.goto_dialog:getInputText()
     if self.ui.pagemap and self.ui.pagemap:wantsPageLabels() then
         local label = self.ui.pagemap:cleanPageLabel(page_number)
         local _, pn = self.ui.pagemap:getPageLabelProps(label)
@@ -188,8 +204,8 @@ function ReaderGoto:gotoPage()
     end
 end
 
-function ReaderGoto:gotoPercent()
-    local number = self.goto_dialog:getInputValue()
+function ReaderGoto:gotoPercent(percent)
+    local number = percent or self.goto_dialog:getInputValue()
     if number then
         self.ui.link:addCurrentLocationToStack()
         self.ui:handleEvent(Event:new("GotoPercent", number))

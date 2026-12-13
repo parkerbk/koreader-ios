@@ -23,6 +23,7 @@ private enum BarAction: Int32 {
     case menu = 6
     case gotoProgress = 7
     case dismissed = 8
+    case gotoPage = 9
 }
 
 /// nativebridge.lua's channel for the bars.
@@ -223,7 +224,18 @@ private struct ProgressPanel: View {
                 if let dragging {
                     Text(dragging, format: .percent.precision(.fractionLength(0)))
                 } else {
-                    Text(model.page)
+                    // Opens the go-to sheet: a page number, or skimming.
+                    Button {
+                        ReaderBarsHost.shared.dismiss(then: .gotoPage)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(model.page)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .imageScale(.small)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Go to a page")
                 }
                 Spacer(minLength: 12)
                 Text(model.timeLeft)

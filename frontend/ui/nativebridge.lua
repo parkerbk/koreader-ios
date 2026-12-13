@@ -25,6 +25,7 @@ local NativeBridge = {
     BARS = 4,   -- ReaderBars.swift: the reader's top and bottom bars
     LIST = 8,   -- NativeList.swift: table of contents, bookmarks, search results
     EDIT_MENU = 16, -- EditMenu.swift: the edit menu at a selection
+    GOTO = 32,  -- GotoSheet.swift: go to a page
 
     handlers = {}, -- channel -> { [fn] = true }
     stack_watchers = {}, -- fn -> true

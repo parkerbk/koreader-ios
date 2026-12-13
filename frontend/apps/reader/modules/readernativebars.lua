@@ -35,6 +35,7 @@ local ACTION_TYPOGRAPHY = 5
 local ACTION_MENU = 6
 local ACTION_GOTO_PROGRESS = 7
 local ACTION_DISMISSED = 8
+local ACTION_GOTO_PAGE = 9
 
 -- A tap in this part of the page shows the bars (as ratios of the screen).
 local CENTER = { x = 1/3, y = 1/4, w = 1/3, h = 1/2 }
@@ -215,6 +216,8 @@ function ReaderNativeBars:handleAction(action, value)
         ui:handleEvent(Event:new("ShowMenu"))
     elseif action == ACTION_GOTO_PROGRESS then
         ui:handleEvent(Event:new("GotoPercent", value * 100))
+    elseif action == ACTION_GOTO_PAGE then
+        ui:handleEvent(Event:new("ShowGotoDialog"))
     end
 end
 
