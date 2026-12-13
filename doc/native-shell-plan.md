@@ -41,7 +41,7 @@ below.
 5. **Every phase is checked on the iPhone, iPhone Duo (closed and open) and
    iPad simulators, in light, dark and night mode, before a TestFlight build.**
 
-## Phase 0: groundwork
+## Phase 0: groundwork (done 2026-12-13)
 
 - **Swift in the project.** New native code is Swift and SwiftUI. It exports
   C functions with `@_cdecl("ko_ios_…")`, so Lua calls it through the FFI exactly
@@ -51,24 +51,28 @@ below.
   and sheet detents without fallbacks. KOReader iOS is internal-only on TestFlight,
   and every test device runs iOS 27.
 - **One bridge for all native screens.** Lua sends a JSON snapshot of a screen,
-  and Swift queues what the user does, as today. But today each screen polls its
-  own queue every 50 ms, and the dialog and settings-sheet polls keep running for
-  as long as those are open. Instead, Swift pushes an SDL user event when
-  something is queued. That wakes `UIManager`'s input loop, which drains one
-  shared queue, so nothing polls.
-- **A native host over the page.** A `UIHostingController` layer above SDL's view
-  presents SwiftUI bars, sheets and popovers. It follows night mode and the Duo's
-  fold and camera areas (reserved regions).
-- **Move the three existing native screens onto the bridge,** so phase 1 starts
-  on a tested base.
+  and the native side queues what the user does, as before. Each screen used to
+  poll its queue every 50 ms for as long as it was open. Now each screen keeps
+  its own queue, and queuing something calls `ko_ios_bridge_notify` with the
+  screen's channel (`platform/ios/NativeBridge.swift`). That marks the channel
+  and posts one SDL user event, which ends KOReader's wait for input;
+  `frontend/ui/nativebridge.lua` takes the marked channels and runs their
+  handlers, which drain their queues. Nothing polls.
+- **Sheets step aside without polling.** The menu and settings sheets hide while
+  a KOReader-drawn widget is above them. UIManager's show and close hooks call
+  `NativeBridge:stackChanged()`, and the sheets check on the next tick.
+- **The three existing native screens use the bridge**: the menu, the settings
+  sheet and dialogs.
 
-Size: medium. Nothing visible changes, except less battery use with a dialog
-open.
+Moved to phase 1: the native host over the page (a `UIHostingController` layer
+above SDL's view, following night mode and the Duo's fold and camera areas). It
+has nothing to show until the bars exist, so it is built and tested with them.
 
 ## Phase 1: reader bars
 
 An Apple Books–style pair of bars over the page, shown and hidden with a tap in
-the middle of the page. Page-turn taps and swipes stay as they are.
+the middle of the page. Page-turn taps and swipes stay as they are. They are
+the first screen on the native host over the page, which this phase adds.
 
 - **Top bar**: back to the library, book title, table of contents, search,
   bookmark this page, Aa (opens the existing native settings sheet), and More

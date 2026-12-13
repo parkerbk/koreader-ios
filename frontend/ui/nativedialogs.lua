@@ -27,9 +27,10 @@ void ko_ios_dialog_close(int dialog_id);
 int ko_ios_dialog_poll(int *button, char *out_texts, int cap);
 ]]
 
-local POLL_INTERVAL_S = 0.05
 local REPRESENT_DELAY_S = 0.15
 local TEXTS_CAP = 1024 * 1024
+
+local NativeBridge = require("ui/nativebridge")
 
 local NativeDialogs = {
     open = {}, -- id -> { widget, buttons }
@@ -331,17 +332,11 @@ function NativeDialogs:handleButton(id, button, texts)
     end)
 end
 
-function NativeDialogs:poll()
-    local UIManager = require("ui/uimanager")
-    self.polling = false
+function NativeDialogs:drain()
     local id = ffi.C.ko_ios_dialog_poll(self.poll_button, self.poll_texts, TEXTS_CAP)
     while id ~= 0 do
         self:handleButton(id, self.poll_button[0], json.decode(ffi.string(self.poll_texts)))
         id = ffi.C.ko_ios_dialog_poll(self.poll_button, self.poll_texts, TEXTS_CAP)
-    end
-    if next(self.open) and not self.polling then
-        self.polling = true
-        UIManager:scheduleIn(POLL_INTERVAL_S, self.poll_func)
     end
 end
 
@@ -353,7 +348,10 @@ function NativeDialogs:onShow(widget)
     if not spec then return end
     self.poll_button = self.poll_button or ffi.new("int[1]")
     self.poll_texts = self.poll_texts or ffi.new("char[?]", TEXTS_CAP)
-    self.poll_func = self.poll_func or function() self:poll() end
+    if not self.drain_func then
+        self.drain_func = function() self:drain() end
+        NativeBridge:on(NativeBridge.DIALOG, self.drain_func)
+    end
 
     local id = self.next_id
     self.next_id = id + 1
@@ -378,10 +376,6 @@ function NativeDialogs:onShow(widget)
             self:present(id)
         end
     end)
-    if not self.polling then
-        self.polling = true
-        UIManager:scheduleIn(POLL_INTERVAL_S, self.poll_func)
-    end
 end
 
 --- Called by UIManager when closing a widget.

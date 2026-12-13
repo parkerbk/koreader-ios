@@ -2,14 +2,14 @@
 ConfigDialog shown in the native iOS menu sheet (see platform/ios/ios_menu.m).
 
 This keeps ConfigDialog's logic and only replaces its drawing: the current panel
-is sent to the sheet as a snapshot, and what the user does there is polled back
-here and fed to the same ConfigDialog methods as its widgets would.
+is sent to the sheet as a snapshot, and what the user does there comes back
+here through ui/nativebridge and fed to the same ConfigDialog methods as its widgets would.
 --]]
 
 local ConfigDialog = require("ui/widget/configdialog")
 local Geom = require("ui/geometry")
+local NativeBridge = require("ui/nativebridge")
 local NativeTouchMenu = require("ui/widget/nativetouchmenu")
-local UIManager = require("ui/uimanager")
 local ffi = require("ffi")
 local json = require("json")
 local _ = require("gettext")
@@ -17,7 +17,6 @@ local _ = require("gettext")
 local EV_HOLD, EV_TAB, EV_DISMISS, EV_CHOOSE, EV_MORE = 2, 4, 5, 6, 7
 -- A choice comes back as item * CHOICE_FACTOR + position.
 local CHOICE_FACTOR = 1000
-local POLL_INTERVAL_S = 0.05
 local MAX_SEGMENTS = 7
 local MORE_POSITION = "⋮"
 
@@ -106,7 +105,7 @@ local NativeConfigDialog = ConfigDialog:extend{
 
 function NativeConfigDialog:init()
     -- ReaderConfig calls this again when the window changes size.
-    if self.poll_func then
+    if self.drain_func then
         self:update()
         return
     end
@@ -115,7 +114,8 @@ function NativeConfigDialog:init()
     self.dialog_frame = { dimen = self.dimen }
     self.poll_value = ffi.new("int[1]")
     self.poll_depth = ffi.new("int[1]")
-    self.poll_func = function() self:poll() end
+    self.drain_func = function() self:drain() end
+    self.stack_func = function() self:updateVisibility() end
     self.tab_symbols = {}
     for i, panel in ipairs(self.config_options) do
         self.tab_symbols[i] = TAB_SYMBOLS[panel.icon] or "circle"
@@ -231,29 +231,28 @@ function NativeConfigDialog:handleMenuEvent(event, value)
     end
 end
 
-function NativeConfigDialog:poll()
-    local on_top = NativeTouchMenu.isOnTop(self)
-    if on_top ~= self.sheet_visible then
-        self.sheet_visible = on_top
-        ffi.C.ko_ios_menu_set_visible(on_top)
-    end
+NativeConfigDialog.updateVisibility = NativeTouchMenu.updateVisibility
+NativeConfigDialog.isOnTop = NativeTouchMenu.isOnTop
+
+function NativeConfigDialog:drain()
     local event = ffi.C.ko_ios_menu_poll(self.poll_value, self.poll_depth)
     while event ~= 0 and not self.closed do
         self:handleMenuEvent(event, self.poll_value[0])
         event = ffi.C.ko_ios_menu_poll(self.poll_value, self.poll_depth)
     end
-    if not self.closed then
-        UIManager:scheduleIn(POLL_INTERVAL_S, self.poll_func)
-    end
 end
 
 function NativeConfigDialog:onShow()
-    self:poll()
+    NativeBridge:on(NativeBridge.MENU, self.drain_func)
+    NativeBridge:watchStack(self.stack_func)
+    self:updateVisibility()
+    self:drain()
 end
 
 function NativeConfigDialog:onCloseWidget()
     self.closed = true
-    UIManager:unschedule(self.poll_func)
+    NativeBridge:off(NativeBridge.MENU, self.drain_func)
+    NativeBridge:unwatchStack(self.stack_func)
     ffi.C.ko_ios_menu_close()
 end
 

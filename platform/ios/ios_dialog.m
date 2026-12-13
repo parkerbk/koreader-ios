@@ -2,7 +2,8 @@
  *
  * frontend/ui/nativedialogs.lua shows KOReader's dialog widgets through these.
  * As in ios_menu.m, Lua is never called from here: what the user does is
- * queued and read with ko_ios_dialog_poll(). */
+ * queued, Lua is woken (NativeBridge.swift), and it reads the queue with
+ * ko_ios_dialog_poll(). */
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -12,6 +13,10 @@
 UIViewController *ko_ios_top_view_controller(void);
 
 bool ko_ios_menu_transitioning(void);
+void ko_ios_bridge_notify(uint32_t channel);
+
+/* nativebridge.lua's channel for this file. */
+static const uint32_t KO_BRIDGE_DIALOG = 2;
 
 static NSMutableArray<NSDictionary *> *g_dialog_events = nil;
 static NSMutableDictionary<NSNumber *, UIViewController *> *g_alerts = nil;
@@ -65,6 +70,7 @@ static void ko_dialog_post(int dialog_id, int button, UIViewController *dialog) 
     @synchronized (g_dialog_events) {
         [g_dialog_events addObject:@{ @"id": @(dialog_id), @"button": @(button), @"texts": texts }];
     }
+    ko_ios_bridge_notify(KO_BRIDGE_DIALOG);
 }
 
 /* UIKit refuses to present or dismiss during a transition, so one op runs at a

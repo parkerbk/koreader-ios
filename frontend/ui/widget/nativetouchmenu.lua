@@ -2,13 +2,14 @@
 TouchMenu shown in a native iOS sheet (see platform/ios/ios_menu.m).
 
 This keeps all of TouchMenu's logic and only replaces its drawing: each menu
-level is sent to the sheet as a snapshot, and what the user does there is
-polled back here and fed to the same TouchMenu methods as its widgets would.
+level is sent to the sheet as a snapshot, and what the user does there comes
+back here through ui/nativebridge and fed to the same TouchMenu methods as its widgets would.
 --]]
 
 local Device = require("device")
 local Geom = require("ui/geometry")
 local InfoMessage = require("ui/widget/infomessage")
+local NativeBridge = require("ui/nativebridge")
 local TouchMenu = require("ui/widget/touchmenu")
 local UIManager = require("ui/uimanager")
 local ffi = require("ffi")
@@ -23,7 +24,6 @@ int ko_ios_menu_poll(int *value, int *depth);
 ]]
 
 local EV_SELECT, EV_HOLD, EV_BACK, EV_TAB, EV_DISMISS = 1, 2, 3, 4, 5
-local POLL_INTERVAL_S = 0.05
 
 local TAB_SYMBOLS = {
     ["appbar.navigation"] = "bookmark",
@@ -50,7 +50,8 @@ function NativeTouchMenu:init()
     end
     self.poll_value = ffi.new("int[1]")
     self.poll_depth = ffi.new("int[1]")
-    self.poll_func = function() self:poll() end
+    self.drain_func = function() self:drain() end
+    self.stack_func = function() self:updateVisibility() end
     self:switchMenuTab(self.last_index or 1)
 end
 
@@ -177,29 +178,35 @@ function NativeTouchMenu:handleMenuEvent(event, value, depth)
     end
 end
 
-function NativeTouchMenu:poll()
+--- Shows the sheet only while nothing KOReader draws is above the menu.
+function NativeTouchMenu:updateVisibility()
+    if self.closed then return end
     local on_top = self:isOnTop()
     if on_top ~= self.sheet_visible then
         self.sheet_visible = on_top
         ffi.C.ko_ios_menu_set_visible(on_top)
     end
+end
+
+function NativeTouchMenu:drain()
     local event = ffi.C.ko_ios_menu_poll(self.poll_value, self.poll_depth)
     while event ~= 0 and not self.closed do
         self:handleMenuEvent(event, self.poll_value[0], self.poll_depth[0])
         event = ffi.C.ko_ios_menu_poll(self.poll_value, self.poll_depth)
     end
-    if not self.closed then
-        UIManager:scheduleIn(POLL_INTERVAL_S, self.poll_func)
-    end
 end
 
 function NativeTouchMenu:onShow()
-    self:poll()
+    NativeBridge:on(NativeBridge.MENU, self.drain_func)
+    NativeBridge:watchStack(self.stack_func)
+    self:updateVisibility()
+    self:drain()
 end
 
 function NativeTouchMenu:onCloseWidget()
     self.closed = true
-    UIManager:unschedule(self.poll_func)
+    NativeBridge:off(NativeBridge.MENU, self.drain_func)
+    NativeBridge:unwatchStack(self.stack_func)
     ffi.C.ko_ios_menu_close()
 end
 

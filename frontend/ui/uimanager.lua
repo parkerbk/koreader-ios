@@ -229,6 +229,7 @@ If refreshtype is omitted, no refresh will be enqueued at this time.
 function UIManager:show(widget, refreshtype, refreshregion, x, y, refreshdither)
     if Device:hasNativeMenu() then
         require("ui/nativedialogs"):onShow(widget)
+        require("ui/nativebridge"):stackChanged()
     end
     if not widget then
         logger.dbg("attempted to show a nil widget")
@@ -293,6 +294,7 @@ If refreshtype is omitted, no extra refresh will be enqueued at this time, leavi
 function UIManager:close(widget, refreshtype, refreshregion, refreshdither)
     if Device:hasNativeMenu() and widget then
         require("ui/nativedialogs"):onClose(widget)
+        require("ui/nativebridge"):stackChanged()
     end
     if not widget then
         logger.dbg("attempted to close a nil widget")

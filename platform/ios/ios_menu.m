@@ -4,7 +4,8 @@
  * sends each menu level here as a JSON snapshot. This file only displays
  * snapshots and queues what the user did: Lua is never called from here,
  * since Lua is itself running further down the stack, pumping the runloop.
- * It drains the queue with ko_ios_menu_poll() from a UIManager timer. */
+ * Posting wakes Lua (NativeBridge.swift), which drains the queue with
+ * ko_ios_menu_poll(). */
 
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -12,6 +13,10 @@
 #include <stdbool.h>
 
 UIViewController *ko_ios_top_view_controller(void);
+void ko_ios_bridge_notify(uint32_t channel);
+
+/* nativebridge.lua's channel for this file. */
+static const uint32_t KO_BRIDGE_MENU = 1;
 
 enum {
     KO_MENU_EV_NONE = 0,
@@ -39,6 +44,7 @@ static void ko_menu_post(int type, int value, int depth) {
     @synchronized (g_events) {
         [g_events addObject:@[ @(type), @(value), @(depth) ]];
     }
+    ko_ios_bridge_notify(KO_BRIDGE_MENU);
 }
 
 @interface KOMenuController : UITableViewController

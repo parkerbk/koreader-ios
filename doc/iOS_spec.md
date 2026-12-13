@@ -128,8 +128,9 @@ new device class, to keep the diff against upstream small.
   dirty region into a scratch buffer right before the texture upload.
 - **Menus**: the top menu is a native UIKit sheet (`ios_menu.m`), not
   KOReader's widgets. `NativeTouchMenu` extends `TouchMenu`, keeps its logic
-  and sends each level as a JSON snapshot; a 50 ms timer polls what the user
-  did, so UIKit never calls into Lua. The sheet steps aside while a KOReader
+  and sends each level as a JSON snapshot. UIKit never calls into Lua: what
+  the user did is queued, and `NativeBridge.swift` posts an SDL user event that
+  wakes Lua to drain it (`frontend/ui/nativebridge.lua`). The sheet steps aside while a KOReader
   dialog is on top. Long-press a row for its help text. Dialogs and other
   full-screen widgets are still KOReader's own.
 - **Location**: `Device:requestLocation` (`ios_location.m`) makes a one-shot

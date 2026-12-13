@@ -2,7 +2,7 @@ name: KOReader
 options:
   bundleIdPrefix: com.bparker2003
   deploymentTarget:
-    iOS: "15.0"
+    iOS: "17.0"
   createIntermediateGroups: true
   developmentLanguage: en
   # The project lives at the repo root so paths in `sources`/`scripts`
@@ -23,7 +23,7 @@ settings:
     ONLY_ACTIVE_ARCH: YES
     ARCHS: arm64
     VALID_ARCHS: arm64
-    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
     # Personal team / free-cert signing: leave team blank so each user
     # can fill it in via the Xcode UI. Manual style avoids the
     # capabilities-spam Xcode does under Automatic.
@@ -61,6 +61,8 @@ targets:
         type: file
       - path: platform/ios/ios_kokoro.m
         type: file
+      - path: platform/ios/NativeBridge.swift
+        type: file
       - path: platform/ios/AppIcon.icon
         type: file
         buildPhase: resources
@@ -69,6 +71,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.bparker2003.koreaderios
         INFOPLIST_FILE: platform/ios/Info.plist
         CODE_SIGN_ENTITLEMENTS: platform/ios/KOReader.entitlements
+        # Lets the Swift files in platform/ios call C APIs such as SDL's.
+        SWIFT_OBJC_BRIDGING_HEADER: platform/ios/KOReader-Bridging-Header.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Header / library search paths point at the `base/build` tree
         # produced by `make TARGET=ios base`. The pre-build script makes

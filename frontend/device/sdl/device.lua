@@ -461,6 +461,9 @@ function Device:init()
                 local fake_release_ev = Event:new("Gesture", fake_ges_release)
                 UIManager:sendEvent(fake_pan_ev)
                 UIManager:sendEvent(fake_release_ev)
+            elseif ev.code == SDL.SDL.SDL_EVENT_USER then
+                -- A native iOS screen has something for Lua.
+                require("ui/nativebridge"):drain()
             elseif ev.code == SDL.SDL.SDL_EVENT_DROP_FILE then
                 local dropped_file_path = ev.value
                 if dropped_file_path and dropped_file_path ~= "" then
