@@ -284,6 +284,7 @@ function ReaderPageMap:onShowPageList()
     local items_with_dots = G_reader_settings:nilOrTrue("toc_items_with_dots")
 
     local pl_menu = Menu:new{
+        native_list = true, -- plain rows: iOS shows them natively
         title = _("Stable page number list"),
         item_table = page_list,
         is_borderless = true,

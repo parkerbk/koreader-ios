@@ -694,6 +694,7 @@ function FileManagerCollection:showPropValueList(prop)
         table.sort(prop_item_table, BookList.getCollateSortFunc())
     end
     prop_menu = Menu:new{
+        native_list = true,
         title = T("%1 (%2)", self.ui.bookinfo.prop_text[prop]:gsub(":", ""), #prop_item_table),
         item_table = prop_item_table,
         covers_fullscreen = true,
@@ -860,6 +861,7 @@ function FileManagerCollection:onShowCollList(file_or_selected_collections, call
         self.selected_collections = nil
     end
     self.coll_list = Menu:new{
+        native_list = true, -- plain rows: iOS shows them natively
         path = true, -- draw focus
         subtitle = "",
         covers_fullscreen = true,
@@ -1145,6 +1147,7 @@ end
 function FileManagerCollection:showCollFolderList(item)
     local coll_name = item.name
     self.coll_folder_list = Menu:new{
+        native_list = true,
         path = coll_name,
         title = item.text,
         subtitle = "",

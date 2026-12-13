@@ -1239,6 +1239,9 @@ function Menu:switchItemTable(new_title, new_item_table, itemnumber, itemmatch, 
     end
 
     self:updateItems(1, no_recalculate_dimen)
+    if self.native_list then
+        require("ui/widget/nativemenu").refresh(self, new_title, new_subtitle)
+    end
 end
 
 function Menu:getPageNumber(item_number)
@@ -1469,7 +1472,21 @@ function Menu:onHome()
     return true
 end
 
+-- On iOS, a menu created with `native_list = true` shows in the native list
+-- sheet instead (see nativemenu.lua).
+function Menu:onShow()
+    if self.native_list then
+        local NativeMenu = require("ui/widget/nativemenu")
+        if NativeMenu.wanted(self) then
+            NativeMenu.attach(self)
+        end
+    end
+end
+
 function Menu:onCloseWidget()
+    if self.native_mirror then
+        require("ui/widget/nativemenu").detach(self)
+    end
     --- @fixme
     -- we cannot refresh regionally using the dimen field
     -- because some menus without menu title use VerticalGroup to include

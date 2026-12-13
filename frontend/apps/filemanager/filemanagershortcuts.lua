@@ -212,6 +212,7 @@ end
 
 function FileManagerShortcuts:onShowFolderShortcutsDialog(select_callback)
     self.shortcuts_menu = Menu:new{
+        native_list = true, -- plain rows: iOS shows them natively
         title = self.title,
         covers_fullscreen = true,
         is_borderless = true,

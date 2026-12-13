@@ -269,6 +269,7 @@ function OPDSBrowser:showFacetLinkList(title, links, catalog_url, dialog)
         }
     end
     local link_list = Menu:new{
+        native_list = true, -- plain rows: iOS shows them natively
         title = title,
         item_table = item_table,
         covers_fullscreen = true,

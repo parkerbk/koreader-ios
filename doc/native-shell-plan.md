@@ -116,7 +116,7 @@ As built:
 - Follow-up: Aa opens the settings sheet on its first tab; it could open on
   the font tab.
 
-## Phase 2: lists (items 1–3 done 2026-12-13)
+## Phase 2: lists (done 2026-12-13)
 
 A native list for `Menu` widgets whose rows are plain text. 16 files in
 `frontend` and `plugins` use `Menu`, so one native list covers many screens.
@@ -158,7 +158,28 @@ As built (items 1–3):
   context menu adds Details. The list refreshes after each change.
 - Search results: tapping a result jumps to it; the result navigator's counter
   reopens the list on the current result.
-- Not yet checked: night mode and the iPad. Still to do: item 4.
+- Not yet checked: night mode and the iPad.
+
+As built (item 4):
+
+- `frontend/ui/widget/nativemenu.lua`: a generic adapter. A plain KOReader
+  `Menu` opts in with `native_list = true`; it then stays on UIManager's stack
+  unpainted while a native list mirrors its rows (text, `mandatory` as the
+  trailing detail, bold items as current) and sends taps, holds (as a "More
+  options" context item), the title bar's left button (Options, Add or Done in
+  the More menu) and Close back to the Menu's own handlers. `switchItemTable`
+  refreshes the mirror, and "KOReader list" in the More menu goes back to the
+  classic list for that Menu.
+- Opted in: the collections list, a collection's connected folders, the
+  collection properties list, folder shortcuts, the page-label list and the
+  OPDS facet list.
+- Lists can stack (collections → connected folders). There is one sheet, so
+  the list on top owns it; closing it hands the sheet back to the one below.
+- Left for phase 4: history and a collection's books, which show covers
+  (CoverBrowser) and become part of the native library. The dictionary and
+  font choosers are not `Menu` lists and stay as they are for now.
+- Not yet checked: the page-label and OPDS lists on a device with that content,
+  night mode and the iPad.
 
 ## Phase 3: popups on the page
 

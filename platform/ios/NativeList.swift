@@ -71,6 +71,8 @@ struct ListSnapshot: Decodable {
     var swipe_actions: [Int]?
     var menu: [ListAction]?
     var searchable: Bool?
+    /// A tap leaves the sheet up; Lua decides what happens next.
+    var stays_open: Bool?
     var scroll_to: Int?
     var dark: Bool?
     var empty: String?
@@ -400,7 +402,9 @@ private final class NativeListHost: NSObject, UIAdaptivePresentationControllerDe
     }
 
     func select(_ id: Int) {
-        setVisible(false)
+        if model.snapshot.stays_open != true {
+            setVisible(false)
+        }
         post(.select, row: id)
     }
 
