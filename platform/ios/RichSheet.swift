@@ -88,18 +88,22 @@ func sanitizedHTML(_ html: String) -> String {
             in: text as String, range: NSRange(location: 0, length: text.length), withTemplate: ""
         ) as NSString
     }
+    // Text between tags goes out with its angle brackets escaped: a "<" left by
+    // a dropped tag must not join the text after it into a new tag.
+    func escaped(_ segment: String) -> String {
+        segment.replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+    }
     let output = NSMutableString()
     var last = 0
     for match in anyTag.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
-        output.append(text.substring(with: NSRange(location: last, length: match.range.location - last)))
+        output.append(escaped(text.substring(with: NSRange(location: last, length: match.range.location - last))))
         let name = text.substring(with: match.range(at: 2)).lowercased()
         if allowedTags.contains(name) {
             output.append("<\(text.substring(with: match.range(at: 1)))\(name)>")
         }
         last = match.range.location + match.range.length
     }
-    output.append(text.substring(from: last))
-    // A stray "<" left over can't open a tag the importer would act on.
+    output.append(escaped(text.substring(from: last)))
     return output as String
 }
 
