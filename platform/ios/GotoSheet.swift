@@ -72,7 +72,6 @@ final class GotoModel {
 
 struct GotoView: View {
     @Bindable var model: GotoModel
-    @FocusState private var fieldFocused: Bool
 
     private var snapshot: GotoSnapshot { model.snapshot }
 
@@ -118,17 +117,7 @@ struct GotoView: View {
                     .labelStyle(.iconOnly)
                     .disabled(snapshot.page >= snapshot.pages)
                 }
-                HStack(spacing: 12) {
-                    TextField("Page or %", text: $model.text)
-                        .keyboardType(.numbersAndPunctuation)
-                        .textFieldStyle(.roundedBorder)
-                        .submitLabel(.go)
-                        .focused($fieldFocused)
-                        .onSubmit(submit)
-                    Button("Go", action: submit)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.text.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
+                GotoPageField(model: model)
                 if let start = snapshot.start_page, start != snapshot.page {
                     Button("Back to page \(snapshot.start_label ?? String(start))", systemImage: "arrow.uturn.backward") {
                         post(.back)
@@ -162,9 +151,30 @@ struct GotoView: View {
         }
         .preferredColorScheme(snapshot.dark == true ? .dark : nil)
     }
+}
+
+/// Its own view, so typing redraws only the field and its button.
+private struct GotoPageField: View {
+    @Bindable var model: GotoModel
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            TextField("Page or %", text: $model.text)
+                .keyboardType(.numbersAndPunctuation)
+                .textFieldStyle(.roundedBorder)
+                .submitLabel(.go)
+                .focused($fieldFocused)
+                .onSubmit(submit)
+            Button("Go", action: submit)
+                .buttonStyle(.borderedProminent)
+                .disabled(model.text.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
 
     private func submit() {
-        let text = model.text.trimmingCharacters(in: .whitespaces)
+        // A stray comma or period next to the number is a slip on this keyboard.
+        let text = model.text.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: ",.")))
         guard !text.isEmpty else { return }
         fieldFocused = false
         post(.submit, text: text)

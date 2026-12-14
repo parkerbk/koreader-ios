@@ -58,6 +58,51 @@ struct RichSnapshot: Decodable, Equatable {
     var dark: Bool?
 }
 
+/// The text's HTML comes from the book (or Wikipedia), and UIKit's HTML import
+/// runs through WebKit, which would fetch images, style sheets and CSS url()s.
+/// Keep only formatting tags, with no attributes at all, so nothing in it can
+/// name a resource.
+private let allowedTags: Set<String> = [
+    "p", "br", "div", "span", "i", "em", "b", "strong", "u", "s", "sup", "sub",
+    "small", "big", "blockquote", "q", "cite", "code", "pre", "ul", "ol", "li",
+    "dl", "dt", "dd", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "a", "section",
+    "aside", "article", "table", "tr", "td", "th", "tbody", "thead",
+]
+
+// swiftlint:disable force_try
+private let droppedElements = try! NSRegularExpression(
+    pattern: "<(script|style|head|title|svg|math|object|iframe|video|audio|template)\\b[^>]*>.*?</\\1\\s*>",
+    options: [.caseInsensitive, .dotMatchesLineSeparators]
+)
+private let markupNoise = try! NSRegularExpression(
+    pattern: "<!--.*?-->|<![^>]*>|<\\?[^>]*>",
+    options: [.dotMatchesLineSeparators]
+)
+private let anyTag = try! NSRegularExpression(pattern: "<\\s*(/?)\\s*([A-Za-z][A-Za-z0-9]*)[^>]*>")
+// swiftlint:enable force_try
+
+func sanitizedHTML(_ html: String) -> String {
+    var text = html as NSString
+    for regex in [droppedElements, markupNoise] {
+        text = regex.stringByReplacingMatches(
+            in: text as String, range: NSRange(location: 0, length: text.length), withTemplate: ""
+        ) as NSString
+    }
+    let output = NSMutableString()
+    var last = 0
+    for match in anyTag.matches(in: text as String, range: NSRange(location: 0, length: text.length)) {
+        output.append(text.substring(with: NSRange(location: last, length: match.range.location - last)))
+        let name = text.substring(with: match.range(at: 2)).lowercased()
+        if allowedTags.contains(name) {
+            output.append("<\(text.substring(with: match.range(at: 1)))\(name)>")
+        }
+        last = match.range.location + match.range.length
+    }
+    output.append(text.substring(from: last))
+    // A stray "<" left over can't open a tag the importer would act on.
+    return output as String
+}
+
 @MainActor
 @Observable
 final class RichModel {
@@ -79,7 +124,8 @@ final class RichModel {
     private static func render(_ snapshot: RichSnapshot) -> NSAttributedString {
         let font = UIFont.preferredFont(forTextStyle: .body)
         let serif = font.fontDescriptor.withDesign(.serif).map { UIFont(descriptor: $0, size: 0) } ?? font
-        if let html = snapshot.html, !html.isEmpty {
+        if let raw = snapshot.html, !raw.isEmpty {
+            let html = sanitizedHTML(raw)
             let color = snapshot.dark == true ? "#ebebf0" : "#1c1c1e"
             let styled = """
             <style>

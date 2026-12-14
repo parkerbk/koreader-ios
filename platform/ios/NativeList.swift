@@ -128,6 +128,8 @@ final class NativeListModel {
         let row: ListRow
         let depth: Int
         let hasChildren: Bool
+        /// A tree shown unfiltered: the row gets its disclosure and indent.
+        var showsTree = false
         var id: Int { row.id }
     }
 
@@ -150,7 +152,7 @@ final class NativeListModel {
                 hiddenBelow = nil
             }
             let children = hasChildren(at: index)
-            result.append(VisibleRow(row: row, depth: depth, hasChildren: children))
+            result.append(VisibleRow(row: row, depth: depth, hasChildren: children, showsTree: true))
             if children && !expanded.contains(row.id) {
                 hiddenBelow = depth
             }
@@ -173,10 +175,12 @@ struct NativeListView: View {
     @Bindable var model: NativeListModel
 
     var body: some View {
+        // Filtering and walking the tree is O(rows): do it once per update.
+        let visibleRows = model.visibleRows
         NavigationStack {
             ScrollViewReader { proxy in
                 List {
-                    ForEach(model.visibleRows) { visible in
+                    ForEach(visibleRows) { visible in
                         NativeListRowView(model: model, visible: visible)
                             .id(visible.id)
                     }
@@ -185,7 +189,7 @@ struct NativeListView: View {
                 .overlay {
                     if model.rows.isEmpty {
                         ContentUnavailableView(model.snapshot.empty ?? "", systemImage: "list.bullet")
-                    } else if model.visibleRows.isEmpty {
+                    } else if visibleRows.isEmpty {
                         ContentUnavailableView.search(text: model.query)
                     }
                 }
@@ -239,7 +243,8 @@ private struct NativeListRowView: View {
             NativeListHost.shared.select(row.id)
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if model.isTree && model.query.isEmpty {
+                // Not model.query: rows would all redraw on every keystroke.
+                if visible.showsTree {
                     disclosure
                         .padding(.leading, CGFloat(visible.depth - 1) * 18)
                 }
