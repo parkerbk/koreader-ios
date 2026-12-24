@@ -133,6 +133,23 @@ local function text(value)
     if type(value) == "string" and value ~= "" then return value end
 end
 
+--- Whether what's read as text in an annotation is that, if it's there.
+local function hasTexts(annotation)
+    for _, key in ipairs{ "datetime_updated", "drawer", "color", "text", "note", "chapter" } do
+        if annotation[key] ~= nil and type(annotation[key]) ~= "string" then return false end
+    end
+    return true
+end
+
+--- The strings in a list, or nil.
+local function texts(list)
+    local found = {}
+    for _, item in ipairs(type(list) == "table" and list or {}) do
+        if text(item) then table.insert(found, item) end
+    end
+    return found[1] and found or nil
+end
+
 --- Keeps what a state should have, whatever the file says.
 local function checkState(state)
     if type(state) ~= "table" then return end
@@ -154,7 +171,7 @@ local function checkState(state)
         checked.position = { time = position.time, percent = position.percent, at = position.at }
     end
     for _, annotation in ipairs(type(state.annotations) == "table" and state.annotations or {}) do
-        if type(annotation) == "table" and type(annotation.datetime) == "string"
+        if type(annotation) == "table" and type(annotation.datetime) == "string" and hasTexts(annotation)
                 and (type(annotation.page) == "string" or number(annotation.page, 1e6)) then
             if type(annotation.ext) == "table" then
                 -- Written as a list, since JSON has no numbers for keys.
@@ -175,10 +192,10 @@ local function checkState(state)
         checked.book = {
             file = book.file,
             title = text(book.title),
-            authors = type(book.authors) == "table" and book.authors or nil,
+            authors = texts(book.authors),
             series = text(book.series),
             series_index = number(book.series_index, 1e6),
-            genres = type(book.genres) == "table" and book.genres or nil,
+            genres = texts(book.genres),
             pages = number(book.pages, 1e6),
             size = number(book.size, 1e12),
             added = number(book.added, 1e11),

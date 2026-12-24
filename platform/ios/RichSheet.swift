@@ -291,7 +291,7 @@ final class RichSheetHost: NSObject, UIAdaptivePresentationControllerDelegate {
     func apply(_ snapshot: RichSnapshot) {
         let newKey = snapshot.key != model.snapshot.key
         model.apply(snapshot)
-        controller?.overrideUserInterfaceStyle = snapshot.dark == true ? .dark : .unspecified
+        controller?.setSheetStyle(snapshot.dark == true ? .dark : .unspecified)
         if newKey, let sheet = controller?.sheetPresentationController, controller?.presentingViewController != nil {
             sheet.animateChanges {
                 sheet.selectedDetentIdentifier = startDetent(snapshot)
@@ -337,8 +337,8 @@ final class RichSheetHost: NSObject, UIAdaptivePresentationControllerDelegate {
         }
         let host = controller ?? UIHostingController(rootView: RichSheetView(model: model))
         controller = host
-        host.overrideUserInterfaceStyle = model.snapshot.dark == true ? .dark : .unspecified
         host.modalPresentationStyle = .pageSheet
+        host.setSheetStyle(model.snapshot.dark == true ? .dark : .unspecified)
         if let sheet = host.sheetPresentationController {
             sheet.detents = [.custom(identifier: .compact) { _ in 240 }, .medium(), .large()]
             sheet.selectedDetentIdentifier = startDetent(model.snapshot)

@@ -523,3 +523,36 @@ As built:
   about one scene and skipped the others.
 - The model isn't told to say what happened "most recently": it got that wrong.
 
+
+## Speed (2026-12-24)
+
+Launching and opening a book, less the time iOS takes to load the app's
+libraries. Medians in the simulator on one Mac, before and after; no device has
+been measured, and page turns didn't change.
+
+| | Before | After |
+|---|---|---|
+| Launch into a long novel | 667 ms | 431 ms |
+| Launch into the library | 484 ms | 337 ms |
+| Open a novel from the library | 301 ms | 165 ms |
+
+- `platform/ios/precompile-lua.sh` compiles all Lua when the app is built, with a
+  LuaJIT it makes from the app's own source, and fails the build if it can't.
+  Releases before this one shipped plain Lua without saying so.
+- A book's layout cache is completed when the app goes to the background
+  (`ReaderRolling:onAppBackground`). iOS ends apps without warning, and the
+  cache used to be written only when a book was closed.
+- The statistics are read with time zone offsets worked out once
+  (`frontend/localday.lua`), not by SQLite for every row.
+- Font folders are remembered between launches and looked at again later.
+- The logo at launch and "Opening file" are gone where there's nothing to wait for.
+
+After a change of font or size, KOReader lays out only the pages it shows, and
+the whole book once nobody has touched it for a few seconds. On other devices a
+second process does that; iOS has none, so the book reloads in place.
+
+## Night mode and sheets
+
+`matchWindow(toNight:)` gives the app's window the page's style, so that sheets,
+alerts and menus follow it. `ko_ios_system_is_dark` therefore has to ask the
+window's scene, never a view. `setSheetStyle` does the same for a sheet's glass.

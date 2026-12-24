@@ -411,7 +411,8 @@ struct CoverImage: View {
         }
         .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
         .frame(width: width, height: height, alignment: .bottom)
-        .task(id: path) {
+        // Again when it's shown larger, as after unfolding.
+        .task(id: "\(path ?? "")@\(pixels)") {
             guard let cover = path else {
                 image = nil
                 return
@@ -457,45 +458,28 @@ struct LibraryView: View {
     @Bindable var model: LibraryModel
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var section: LibrarySection = .home
-    @State private var shown: LibraryBook?
-    @State private var toDelete: LibraryBook?
-    @State private var toEdit: LibraryBook?
-    @State private var importing = false
+    @State private var actions = LibraryActions()
     @State private var importError: String?
-    @State private var naming: NewCollection?
-    @State private var newName = ""
-
-    struct NewCollection { var book: LibraryBook? }
 
     var body: some View {
         Group {
             if sizeClass == .regular { sidebar } else { tabs }
         }
         .environment(model)
-        .environment(\.libraryActions, LibraryActions(
-            show: { shown = $0 },
-            delete: { toDelete = $0 },
-            edit: { toEdit = $0 },
-            add: { importing = true },
-            newCollection: { newName = ""; naming = NewCollection(book: $0) }
-        ))
+        .environment(actions)
         .overlay { openingOverlay }
-        .sheet(item: $shown) { book in
-            BookCard(path: book.path)
-                .environment(model)
-                .environment(\.libraryActions, LibraryActions(
-                    show: { shown = $0 }, delete: { _ in }, add: {}, newCollection: { _ in }))
-        }
-        .sheet(item: $toEdit) { EditDetailsView(book: $0).environment(model) }
+        .sheet(item: $actions.shown) { BookCard(path: $0.path).environment(model) }
+        .sheet(item: $actions.toEdit) { EditDetailsView(book: $0).environment(model) }
         .confirmationDialog(
-            "Delete “\(toDelete?.title ?? "")”?", isPresented: .init(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
-            titleVisibility: .visible, presenting: toDelete
+            "Delete “\(actions.toDelete?.title ?? "")”?",
+            isPresented: .init(get: { actions.toDelete != nil }, set: { if !$0 { actions.toDelete = nil } }),
+            titleVisibility: .visible, presenting: actions.toDelete
         ) { book in
             DeleteButtons(book: book).environment(model)
         } message: { book in
             Text(deleteMessage(book))
         }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $actions.isImporting, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             Task { importError = await model.add(urls) }
         }
@@ -504,17 +488,18 @@ struct LibraryView: View {
         } message: {
             Text(importError ?? "")
         }
-        .alert("New Collection", isPresented: .init(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { target in
-            TextField("Name", text: $newName)
+        .alert("New Collection", isPresented: .init(get: { actions.naming != nil }, set: { if !$0 { actions.naming = nil } }),
+               presenting: actions.naming) { target in
+            TextField("Name", text: $actions.newName)
             Button("Cancel", role: .cancel) {}
             Button("Create") {
                 if let book = target.book {
-                    model.send("collect", ["path": book.path, "collection": newName, "on": true])
+                    model.send("collect", ["path": book.path, "collection": actions.newName, "on": true])
                 } else {
-                    model.send("add_collection", ["name": newName])
+                    model.send("add_collection", ["name": actions.newName])
                 }
             }
-            .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(actions.newName.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
 
@@ -568,10 +553,7 @@ struct LibraryView: View {
                         Label(shelf.title, systemImage: "bookmark").tag(LibrarySection.shelf(shelf.ref))
                             .badge(shelf.books.count)
                     }
-                    Button("New Collection", systemImage: "plus") {
-                        newName = ""
-                        naming = NewCollection()
-                    }
+                    Button("New Collection", systemImage: "plus") { actions.newCollection(nil) }
                 }
             }
             .navigationTitle("Library")
@@ -631,22 +613,34 @@ private struct ShelfDestination: View {
 
 // MARK: - Actions shared by every view
 
-struct LibraryActions {
-    var show: (LibraryBook) -> Void = { _ in }
-    var delete: (LibraryBook) -> Void = { _ in }
-    var edit: (LibraryBook) -> Void = { _ in }
-    var add: () -> Void = {}
-    var newCollection: (LibraryBook?) -> Void = { _ in }
-}
+/// What the root view has open over the library. One object rather than closures,
+/// which would draw every cover again each time the root changes.
+@MainActor
+@Observable
+final class LibraryActions {
+    struct NewCollection { var book: LibraryBook? }
 
-extension EnvironmentValues {
-    @Entry var libraryActions = LibraryActions()
+    var shown: LibraryBook?
+    var toDelete: LibraryBook?
+    var toEdit: LibraryBook?
+    var isImporting = false
+    var naming: NewCollection?
+    var newName = ""
+
+    func show(_ book: LibraryBook) { shown = book }
+    func delete(_ book: LibraryBook) { toDelete = book }
+    func edit(_ book: LibraryBook) { toEdit = book }
+    func add() { isImporting = true }
+    func newCollection(_ book: LibraryBook?) {
+        newName = ""
+        naming = NewCollection(book: book)
+    }
 }
 
 private struct BookMenu: View {
     let book: LibraryBook
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         Button("Read", systemImage: "book") { model.open(book) }
@@ -654,7 +648,7 @@ private struct BookMenu: View {
         if book.isHere {
             Divider()
             StatusButtons(book: book)
-            CollectionMenu(book: book)
+            CollectionMenu(book: book) { actions.newCollection(book) }
             Divider()
             Button("Edit Details…", systemImage: "pencil") { actions.edit(book) }
             ShareLink("Share…", item: URL(fileURLWithPath: book.path))
@@ -717,8 +711,8 @@ private struct StatusButtons: View {
 
 private struct CollectionMenu: View {
     let book: LibraryBook
+    let newCollection: () -> Void
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
 
     var body: some View {
         Menu("Collections", systemImage: "bookmark") {
@@ -728,7 +722,7 @@ private struct CollectionMenu: View {
                     model.send("collect", ["path": book.path, "collection": collection.name, "on": on])
                 }))
             }
-            Button("New Collection…", systemImage: "plus") { actions.newCollection(book) }
+            Button("New Collection…", systemImage: "plus", action: newCollection)
         }
     }
 }
@@ -760,7 +754,7 @@ private struct LibraryToolbar: ToolbarContent {
 
 private struct HomeView: View {
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         ScrollView {
@@ -839,7 +833,7 @@ private struct ReadingStatus: View {
 
 private struct LibraryPlaceholder: View {
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         if model.books.isEmpty {
@@ -970,7 +964,7 @@ private func bookLabel(_ book: LibraryBook) -> String {
 private struct BookCell: View {
     let book: LibraryBook
     let width: CGFloat
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         Button { actions.show(book) } label: {
@@ -1018,7 +1012,7 @@ private struct CompactLabel: LabelStyle {
 
 private struct BookRow: View {
     let book: LibraryBook
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         Button { actions.show(book) } label: {
@@ -1091,7 +1085,7 @@ private struct BooksView: View {
     let title: String
     let source: BookSource
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
     @AppStorage("library_view") private var style = ViewStyle.grid
     @AppStorage("library_sort") private var allSort = SortOrder.recent
     @State private var shelfSort = SortOrder.shelf
@@ -1273,7 +1267,7 @@ private struct StackCell: View {
 
 private struct ShelfKindsView: View {
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         List(Shelf.Kind.allCases) { kind in
@@ -1290,7 +1284,7 @@ private struct ShelfKindsView: View {
 private struct ShelvesView: View {
     let kind: Shelf.Kind
     @Environment(LibraryModel.self) private var model
-    @Environment(\.libraryActions) private var actions
+    @Environment(LibraryActions.self) private var actions
 
     var body: some View {
         let shelves = model.shelves[kind] ?? []
@@ -1516,8 +1510,7 @@ private struct BookCard: View {
         Menu("More", systemImage: "ellipsis") {
             if book.isHere {
                 StatusButtons(book: book)
-                CollectionMenu(book: book)
-                    .environment(\.libraryActions, LibraryActions(newCollection: { _ in newName = ""; naming = true }))
+                CollectionMenu(book: book) { newName = ""; naming = true }
                 if book.status != .new {
                     Button("Mark as Unread", systemImage: "circle") {
                         model.send("set_status", ["path": path, "status": "new"])

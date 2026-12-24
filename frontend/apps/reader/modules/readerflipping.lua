@@ -1,8 +1,9 @@
+local Device = require("device")
 local Geom = require("ui/geometry")
 local IconWidget = require("ui/widget/iconwidget")
 local LeftContainer = require("ui/widget/container/leftcontainer")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
-local Screen = require("device").screen
+local Screen = Device.screen
 
 local ReaderFlipping = WidgetContainer:extend{
     -- Icons to show during crengine partial rerendering automation
@@ -100,6 +101,10 @@ function ReaderFlipping:paintTo(bb, x, y)
     elseif self.ui.highlight.select_mode then
         -- highlight select mode
         widget = self.select_mode_widget
+    elseif Device:hasNativeMenu() then
+        -- What's left says what the engine is up to, or how long a finger has been
+        -- down: iOS apps don't.
+        widget = nil
     elseif self.ui.highlight.long_hold_reached then
         widget = self.long_hold_widget
     elseif self.ui.rolling and self.ui.rolling.rendering_state then

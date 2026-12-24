@@ -393,7 +393,7 @@ private final class NativeListHost: NSObject, UIAdaptivePresentationControllerDe
         let reset = key != shownKey || controller?.presentingViewController == nil
         shownKey = key
         model.apply(snapshot, reset: reset)
-        controller?.overrideUserInterfaceStyle = snapshot.dark == true ? .dark : .unspecified
+        controller?.setSheetStyle(snapshot.dark == true ? .dark : .unspecified)
     }
 
     func setVisible(_ visible: Bool) {
@@ -456,6 +456,7 @@ private final class NativeListHost: NSObject, UIAdaptivePresentationControllerDe
         }
         let host = controller ?? makeController()
         host.modalPresentationStyle = .pageSheet
+        host.setSheetStyle(model.snapshot.dark == true ? .dark : .unspecified)
         if let sheet = host.sheetPresentationController {
             sheet.detents = [.medium(), .large()]
             sheet.selectedDetentIdentifier = .large
@@ -468,7 +469,6 @@ private final class NativeListHost: NSObject, UIAdaptivePresentationControllerDe
 
     private func makeController() -> ListHostingController {
         let host = ListHostingController(rootView: NativeListView(model: model))
-        host.overrideUserInterfaceStyle = model.snapshot.dark == true ? .dark : .unspecified
         controller = host
         return host
     }

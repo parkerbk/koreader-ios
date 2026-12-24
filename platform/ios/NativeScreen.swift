@@ -98,6 +98,34 @@ class NativeScreenHost: NSObject {
 
 // MARK: - Sheet
 
+/// Night mode for all that's shown over the page: SwiftUI's own sheets, alerts and
+/// menus take the window's style, not that of the view they come from. What iOS
+/// itself is set to is still in the window scene, for ko_ios_system_is_dark.
+@MainActor
+func matchWindow(toNight night: Bool) {
+    let style: UIUserInterfaceStyle = night ? .dark : .light
+    guard let window = ko_ios_main_window(), window.overrideUserInterfaceStyle != style else { return }
+    window.overrideUserInterfaceStyle = style
+}
+
+extension UIViewController {
+    /// The sheet's glass is the presentation's: it takes the system's style, not
+    /// the content's, and white text on light glass can't be read. Call it once
+    /// `modalPresentationStyle` is set.
+    func setSheetStyle(_ style: UIUserInterfaceStyle) {
+        overrideUserInterfaceStyle = style
+        if style == .unspecified {
+            presentationController?.traitOverrides.remove(UITraitUserInterfaceStyle.self)
+        } else {
+            presentationController?.traitOverrides.userInterfaceStyle = style
+        }
+        // Dark glass over a page is mid-gray, too close to the headings' own gray.
+        view.backgroundColor = UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor.black.withAlphaComponent(0.55) : .clear
+        }
+    }
+}
+
 private final class SheetController: UIHostingController<AnyView> {
     var disappeared: (() -> Void)?
 
@@ -128,7 +156,7 @@ private final class SheetScreenHost: NativeScreenHost, UIAdaptivePresentationCon
 
     override func setDark(_ dark: Bool) {
         self.dark = dark
-        controller?.overrideUserInterfaceStyle = dark ? .dark : .light
+        controller?.setSheetStyle(dark ? .dark : .light)
     }
 
     /// Only called when the user swipes the sheet away.
@@ -167,8 +195,8 @@ private final class SheetScreenHost: NativeScreenHost, UIAdaptivePresentationCon
             self.retry()
         }
         controller = host
-        host.overrideUserInterfaceStyle = dark ? .dark : .light
         host.modalPresentationStyle = .pageSheet
+        host.setSheetStyle(dark ? .dark : .light)
         if let sheet = host.sheetPresentationController {
             sheet.detents = detents
             sheet.selectedDetentIdentifier = detents.first?.identifier
@@ -276,6 +304,7 @@ public func ko_ios_screen_update(_ name: UnsafePointer<CChar>, _ json: UnsafePoi
             NSLog("ko_ios_screen_update: bad snapshot for %@: %@", name, String(describing: error))
         }
         host.setDark(dark)
+        matchWindow(toNight: dark)
     }
 }
 

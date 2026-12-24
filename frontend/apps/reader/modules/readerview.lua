@@ -104,7 +104,8 @@ function ReaderView:init()
     self.page_states = {}
     self.page_gap = {
         -- color (0 = white, 8 = gray, 15 = black)
-        color = Blitbuffer.gray((G_reader_settings:readSetting("page_gap_color") or 8) * (1/15)),
+        -- Night mode inverts it: mid-gray would be a bright bar on a dark page.
+        color = Blitbuffer.gray((G_reader_settings:readSetting("page_gap_color") or (Device:hasNativeMenu() and 2 or 8)) * (1/15)),
     }
     self.visible_area = Geom:new{x = 0, y = 0, w = 0, h = 0}
     self.page_area = Geom:new{x = 0, y = 0, w = 0, h = 0}

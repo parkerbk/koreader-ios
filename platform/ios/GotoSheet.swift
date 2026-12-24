@@ -193,7 +193,7 @@ final class GotoHost: NSObject, UIAdaptivePresentationControllerDelegate {
 
     func show(_ snapshot: GotoSnapshot) {
         model.apply(snapshot)
-        controller?.overrideUserInterfaceStyle = snapshot.dark == true ? .dark : .unspecified
+        controller?.setSheetStyle(snapshot.dark == true ? .dark : .unspecified)
         wantVisible = true
         reconcile()
     }
@@ -237,8 +237,8 @@ final class GotoHost: NSObject, UIAdaptivePresentationControllerDelegate {
         }
         let host = controller ?? UIHostingController(rootView: GotoView(model: model))
         controller = host
-        host.overrideUserInterfaceStyle = model.snapshot.dark == true ? .dark : .unspecified
         host.modalPresentationStyle = .pageSheet
+        host.setSheetStyle(model.snapshot.dark == true ? .dark : .unspecified)
         if let sheet = host.sheetPresentationController {
             // Short, so the page shows above it while the slider moves.
             let short = UISheetPresentationController.Detent.custom(identifier: .init("goto")) { _ in 260 }

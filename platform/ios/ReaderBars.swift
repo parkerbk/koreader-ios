@@ -65,6 +65,7 @@ final class ReaderBarsModel {
         timeLeft = snapshot.time_left ?? ""
         bookmarked = snapshot.bookmarked ?? false
         night = snapshot.night ?? false
+        matchWindow(toNight: night)
     }
 }
 
