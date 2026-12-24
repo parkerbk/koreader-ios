@@ -59,6 +59,10 @@ private final class IncomingFiles {
     }
 }
 
+/// Waits for Lua if it isn't up yet.
+@MainActor
+func openIncoming(_ url: URL) { IncomingFiles.shared.open(url) }
+
 @_cdecl("ko_ios_open_url")
 func ko_ios_open_url(_ url: NSURL) {
     let url = url as URL

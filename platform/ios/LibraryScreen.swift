@@ -168,6 +168,8 @@ final class LibraryModel {
     private(set) var loading = true
     private(set) var syncsBooks = false
     private(set) var today: ReadingToday?
+    /// Siri and Spotlight have what's in `byPath`.
+    private var isIndexed = false
     /// The book Lua is opening, until its first page is up.
     var opening: String?
 
@@ -197,6 +199,11 @@ final class LibraryModel {
             changed = true
         }
         if changed { regroup() }
+        isIndexed = isIndexed && !changed
+        if !isIndexed, !loading {
+            isIndexed = true
+            BookIndex.update(Array(byPath.values))
+        }
         opening = nil
     }
 

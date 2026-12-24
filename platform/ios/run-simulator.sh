@@ -45,9 +45,16 @@ done
 ln -sf libSDL3.0.dylib "${WORK}/libs/libSDL3.dylib"
 
 mkdir -p "${WORK}/obj"
+# What Xcode does for Siri and Shortcuts: gather the App Intents, then describe
+# them in Metadata.appintents (below).
+cat > "${WORK}/obj/protocols.json" <<'JSON'
+["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider","OpenIntent","IndexedEntity","EntityStringQuery"]
+JSON
 xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios18.0-simulator -sdk "${SDK_PATH}" \
     -parse-as-library -wmo -Onone -g -module-name KOReader \
     -import-objc-header platform/ios/KOReader-Bridging-Header.h -I "${BUILD_DIR}/staging/include" \
+    -emit-const-values-path "${WORK}/obj/swift.swiftconstvalues" \
+    -Xfrontend -const-gather-protocols-file -Xfrontend "${WORK}/obj/protocols.json" \
     -c platform/ios/*.swift -o "${WORK}/obj/swift.o"
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -isysroot "${SDK_PATH}" \
     -fobjc-arc -O1 -g -L "${SDK_PATH}/usr/lib/swift" \
@@ -60,6 +67,16 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -isysroo
 install_name_tool \
     -change @rpath/libSDL3.0.dylib @rpath/SDL3.framework/SDL3 \
     -change @rpath/libluajit.dylib @rpath/luajit.framework/luajit "${APP}/KOReader"
+
+TOOLCHAIN="$(dirname "$(dirname "$(dirname "$(xcrun -f swiftc)")")")"
+ls "${PWD}"/platform/ios/*.swift > "${WORK}/obj/sources.txt"
+echo "${WORK}/obj/swift.swiftconstvalues" > "${WORK}/obj/constvalues.txt"
+rm -rf "${APP}/Metadata.appintents"
+xcrun appintentsmetadataprocessor --output "${APP}" --toolchain-dir "${TOOLCHAIN}" --module-name KOReader \
+    --sdk-root "${SDK_PATH}" --xcode-version "$(xcodebuild -version | awk '/Build version/ {print $3}')" \
+    --platform-family iOS --deployment-target 18.0 --target-triple arm64-apple-ios18.0-simulator \
+    --source-file-list "${WORK}/obj/sources.txt" \
+    --swift-const-vals-list "${WORK}/obj/constvalues.txt" --force 2>&1 | grep -E "error|warning" || true
 
 plutil -replace CFBundleSupportedPlatforms -json '["iPhoneSimulator"]' "${APP}/Info.plist"
 plutil -replace DTPlatformName -string iphonesimulator "${APP}/Info.plist"

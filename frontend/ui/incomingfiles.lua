@@ -6,6 +6,7 @@ They are in the library's Books folder by the time they get here.
 local NativeScreen = require("ui/widget/nativescreen")
 local UIManager = require("ui/uimanager")
 local ffi = require("ffi")
+local lfs = require("libs/libkoreader-lfs")
 local T = require("ffi/util").template
 local _ = require("gettext")
 
@@ -25,6 +26,17 @@ local function openBook(path)
         ReaderUI:showReader(path, nil, true)
     elseif reader.document and reader.document.file ~= path then
         reader:switchDocument(path)
+    end
+end
+
+--- Opens the book read last. Not from the "lastfile" setting, which isn't saved
+-- yet if the app was closed while reading.
+local function continueReading()
+    for _, item in ipairs(require("readhistory").hist) do
+        if lfs.attributes(item.file, "mode") == "file" then
+            openBook(item.file)
+            return
+        end
     end
 end
 
@@ -50,6 +62,9 @@ function IncomingFiles:start()
             table.insert(self.books, values.path)
             UIManager:unschedule(settle)
             UIManager:scheduleIn(SETTLE_S, settle)
+        elseif event == "link" then
+            -- From ReadingIntents.swift.
+            if values.url == "koreader://continue" then continueReading() end
         elseif event == "failed" then
             UIManager:show(require("ui/widget/infomessage"):new{
                 text = values.reason == "format" and T(_("KOReader can't read “%1”."), values.name)
