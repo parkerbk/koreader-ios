@@ -15,6 +15,7 @@ local UIManager = require("ui/uimanager")
 local ffi = require("ffi")
 local json = require("json")
 local util = require("util")
+local _ = require("gettext")
 
 ffi.cdef[[
 void ko_ios_menu_update(const char *json);
@@ -35,6 +36,17 @@ local TAB_SYMBOLS = {
     ["appbar.menu"] = "line.3.horizontal",
 }
 
+-- For VoiceOver.
+local TAB_NAMES = {
+    ["appbar.navigation"] = _("Navigation"),
+    ["appbar.typeset"] = _("Text"),
+    ["appbar.settings"] = _("Settings"),
+    ["appbar.tools"] = _("Tools"),
+    ["appbar.search"] = _("Search"),
+    ["appbar.filebrowser"] = _("Files"),
+    ["appbar.menu"] = _("KOReader"),
+}
+
 local NativeTouchMenu = TouchMenu:extend{}
 
 function NativeTouchMenu:init()
@@ -45,9 +57,10 @@ function NativeTouchMenu:init()
     end
     self.show_parent.over_cover = true -- see NativeScreen
     self.titles = {}
-    self.tab_symbols = {}
+    self.tab_symbols, self.tab_names = {}, {}
     for i, tab in ipairs(self.tab_item_table) do
         self.tab_symbols[i] = TAB_SYMBOLS[tab.icon] or "circle"
+        self.tab_names[i] = TAB_NAMES[tab.icon] or _("Menu")
     end
     self.poll_value = ffi.new("int[1]")
     self.poll_depth = ffi.new("int[1]")
@@ -98,6 +111,7 @@ function NativeTouchMenu:updateItems(target_page, target_item_id)
         depth = depth,
         tab = self.cur_tab,
         tabs = self.tab_symbols,
+        tab_names = self.tab_names,
         title = self.titles[depth] or "",
         items = items,
         scroll_to = scroll_to,

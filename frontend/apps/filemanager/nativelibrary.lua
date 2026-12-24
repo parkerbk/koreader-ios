@@ -563,6 +563,7 @@ function NativeLibrary:makeSnapshot()
         loading = not NativeLibrary.loaded or nil,
         detail = self.detail,
         cloud_library = CloudSync:libraryOn() or nil,
+        reading = require("ui/readingstats").getToday(),
     }
     if self.send_books then
         self.send_books = false
@@ -824,6 +825,10 @@ end
 
 function events:file_browser()
     self:close()
+end
+
+function events:stats()
+    require("ui/readingstats"):show(self.ui)
 end
 
 function events:icloud()

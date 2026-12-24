@@ -394,6 +394,7 @@ static void ko_menu_apply(NSDictionary *snapshot) {
     KOMenuController *root = stack.firstObject;
     UISegmentedControl *tabs = (UISegmentedControl *)root.navigationItem.titleView;
     NSArray<NSString *> *symbols = snapshot[@"tabs"];
+    NSArray<NSString *> *names = snapshot[@"tab_names"];
     if (!tabs) {
         tabs = [[UISegmentedControl alloc] init];
         [tabs addTarget:g_delegate action:@selector(tabChanged:) forControlEvents:UIControlEventValueChanged];
@@ -402,7 +403,9 @@ static void ko_menu_apply(NSDictionary *snapshot) {
     if (tabs.numberOfSegments != (NSInteger)symbols.count) {
         [tabs removeAllSegments];
         [symbols enumerateObjectsUsingBlock:^(NSString *symbol, NSUInteger i, BOOL *stop) {
-            [tabs insertSegmentWithImage:[UIImage systemImageNamed:symbol] atIndex:i animated:NO];
+            UIImage *image = [UIImage systemImageNamed:symbol];
+            image.accessibilityLabel = [names count] > i ? names[i] : nil;
+            [tabs insertSegmentWithImage:image atIndex:i animated:NO];
         }];
         [tabs sizeToFit];
     }

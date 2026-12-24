@@ -104,6 +104,14 @@ private struct LibrarySnapshot: Decodable {
     var loading: Bool?
     var detail: LibraryDetail?
     var cloud_library: Bool?
+    var reading: ReadingToday?
+}
+
+/// Today's reading, for the goal on Home.
+struct ReadingToday: Decodable {
+    var goal: Int
+    var seconds: Double
+    var streak: Int
 }
 
 // MARK: - Model
@@ -159,6 +167,7 @@ final class LibraryModel {
     private(set) var left = 0
     private(set) var loading = true
     private(set) var syncsBooks = false
+    private(set) var today: ReadingToday?
     /// The book Lua is opening, until its first page is up.
     var opening: String?
 
@@ -166,6 +175,7 @@ final class LibraryModel {
         loading = next.loading ?? false
         left = next.left ?? 0
         syncsBooks = next.cloud_library ?? false
+        today = next.reading
         booksFolder = next.books_dir.map { URL(fileURLWithPath: $0, isDirectory: true) }
         if let formats = next.formats { self.formats = Set(formats.map { $0.lowercased() }) }
         if detail != next.detail { detail = next.detail }
@@ -360,6 +370,15 @@ private final class CoverCache {
 struct CoverView: View {
     let book: LibraryBook
     let width: CGFloat
+
+    var body: some View { CoverImage(path: book.cover, title: book.title, author: book.author, width: width) }
+}
+
+struct CoverImage: View {
+    let path: String?
+    let title: String
+    var author: String?
+    let width: CGFloat
     @Environment(\.displayScale) private var scale
     @State private var image: UIImage?
 
@@ -368,7 +387,7 @@ struct CoverView: View {
 
     var body: some View {
         Group {
-            if let image = image ?? book.cover.flatMap({ CoverCache.shared.cached($0, pixels: pixels) }) {
+            if let image = image ?? path.flatMap({ CoverCache.shared.cached($0, pixels: pixels) }) {
                 Image(uiImage: image).resizable().scaledToFit()
                     .clipShape(.rect(cornerRadius: 4))
                     .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.primary.opacity(0.12), lineWidth: 0.5) }
@@ -378,8 +397,8 @@ struct CoverView: View {
         }
         .shadow(color: .black.opacity(0.18), radius: 4, y: 2)
         .frame(width: width, height: height, alignment: .bottom)
-        .task(id: book.cover) {
-            guard let cover = book.cover else {
+        .task(id: path) {
+            guard let cover = path else {
                 image = nil
                 return
             }
@@ -390,11 +409,11 @@ struct CoverView: View {
 
     private var placeholder: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(book.title)
+            Text(title)
                 .font(.system(size: width * 0.115, weight: .semibold, design: .serif))
                 .lineLimit(5)
             Spacer(minLength: 0)
-            if let author = book.author {
+            if let author = author {
                 Text(author).font(.system(size: width * 0.085)).lineLimit(2).opacity(0.8)
             }
         }
@@ -406,7 +425,7 @@ struct CoverView: View {
 
     /// The same muted color for a book every time.
     private var cloth: Color {
-        let sum = book.title.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
+        let sum = title.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
         return Color(hue: Double(sum % 360) / 360, saturation: 0.32, brightness: 0.42)
     }
 }
@@ -708,6 +727,7 @@ private struct LibraryToolbar: ToolbarContent {
                 Button("New Collection…", systemImage: "bookmark") { actions.newCollection(nil) }
                 Button("Look for New Books", systemImage: "arrow.clockwise") { model.send("reload") }
                 Divider()
+                Button("Reading Stats", systemImage: "chart.bar") { model.send("stats") }
                 Button("iCloud", systemImage: "icloud") { model.send("icloud") }
                 Button("File Browser", systemImage: "folder") { model.send("file_browser") }
                 Button("Settings and Tools", systemImage: "gearshape") { model.send("menu") }
@@ -728,6 +748,7 @@ private struct HomeView: View {
                 if !model.reading.isEmpty {
                     ContinueRow(books: Array(model.reading.prefix(12)))
                 }
+                if let today = model.today, !model.books.isEmpty { GoalRow(today: today) }
                 if !model.upNext.isEmpty {
                     CoverRow(title: "Next in Series", books: model.upNext)
                 }
@@ -746,6 +767,35 @@ private struct HomeView: View {
         .navigationTitle("Home")
         .toolbar { LibraryToolbar(model: model, actions: actions) }
         .safeAreaInset(edge: .bottom) { ReadingStatus() }
+    }
+}
+
+private struct GoalRow: View {
+    let today: ReadingToday
+    @Environment(LibraryModel.self) private var model
+
+    var body: some View {
+        Button { model.send("stats") } label: {
+            HStack(spacing: 14) {
+                GoalRing(seconds: today.seconds, goal: today.goal).frame(width: 36, height: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(today.seconds >= Double(today.goal * 60) ? "Reading goal reached"
+                        : "\(readingTime(today.seconds)) of \(today.goal) min today")
+                        .font(.headline).monospacedDigit()
+                    if today.streak > 0 {
+                        Text("\(dayCount(today.streak)) in a row").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Shows your reading statistics")
     }
 }
 

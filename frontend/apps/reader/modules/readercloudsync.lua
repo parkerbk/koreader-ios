@@ -44,17 +44,27 @@ function ReaderCloudSync:onReaderReady()
     self.id = self.ui.doc_settings:readSetting("partial_md5_checksum")
     self.opened_at = self:getPlace()
     CloudSync:listen(self.cloud_func)
-    if not CloudSync:positionsOn() then return end
+    self:begin()
+end
+
+--- Takes what's newer elsewhere. A book opened as the app starts is there
+-- before iCloud is, and waits for it.
+function ReaderCloudSync:begin()
+    if self.ready or not CloudSync:positionsOn() then return end
     local own = CloudSync:getOwn(self.id)
     if own and own.position and not self.is_fresh then
         self.local_time = own.position.time
     end
     -- The first page is up before it moves.
     UIManager:nextTick(function()
-        if self.closed then return end
+        if self.closed or self.ready then return end
         self:mergeAnnotations()
         self:mergeStatus()
-        self:followPosition()
+        if self:getPlace().at == self.opened_at.at then
+            self:followPosition()
+        else -- already reading
+            self:offerPosition()
+        end
         self.is_fresh = false
         self.ready = true
     end)
@@ -234,6 +244,7 @@ function ReaderCloudSync:onAppForeground()
 end
 
 function ReaderCloudSync:onCloud(what, values)
+    if what == "status" or what == "settings" then self:begin() end
     if what ~= "changed" or not values.books[self.id] or not self.ready then return end
     if CloudSync:positionsOn() then
         self:mergeAnnotations()

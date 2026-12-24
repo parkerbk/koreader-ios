@@ -59,6 +59,7 @@ enum NativeScreens {
         switch name {
         case "appearance": screen = AppearanceScreen.shared
         case "library": screen = LibraryScreen.shared
+        case "stats": screen = StatsScreen.shared
         case "icloud": screen = CloudSettingsScreen.shared
         default: return nil
         }

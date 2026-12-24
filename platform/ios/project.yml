@@ -83,6 +83,10 @@ targets:
         type: file
       - path: platform/ios/PageTurn.swift
         type: file
+      - path: platform/ios/ReadingStats.swift
+        type: file
+      - path: platform/ios/PageAccessibility.swift
+        type: file
       - path: platform/ios/CloudStore.swift
         type: file
       - path: platform/ios/NoticeBanner.swift

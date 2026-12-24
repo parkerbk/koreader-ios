@@ -8,6 +8,7 @@ menus are on. Selecting a row does what a tap in KOReader's list does. The
 lengths, hidden flows, filters, selection, sorting.
 --]]
 
+local Device = require("device")
 local Event = require("ui/event")
 local NativeList = require("ui/widget/nativelist")
 local UIManager = require("ui/uimanager")
@@ -17,6 +18,7 @@ local T = require("ffi/util").template
 local ReaderNativeLists = {}
 
 local ACTION_CLASSIC = 1
+local ACTION_SHARE = 2
 
 local function classicMenuItem()
     return { id = ACTION_CLASSIC, title = _("KOReader list"), symbol = "list.bullet.rectangle" }
@@ -93,6 +95,12 @@ local BOOKMARK_SYMBOLS = {
     note = "note.text",
 }
 
+--- "Dec 24, 2026" for KOReader's "2026-12-24 10:31:22".
+local function formatDate(datetime)
+    local y, m, d = tostring(datetime):match("^(%d+)-(%d+)-(%d+)")
+    return y and os.date("%b %d, %Y", os.time{ year = y, month = m, day = d, hour = 12 }) or datetime
+end
+
 local function bookmarkRows(bookmark)
     local annotations = bookmark.ui.annotation.annotations
     local current_string = bookmark:getBookmarkPageString(bookmark:getCurrentPageNumber())
@@ -108,7 +116,7 @@ local function bookmarkRows(bookmark)
             id = i,
             text = text,
             detail = a.note,
-            caption = a.datetime,
+            caption = formatDate(a.datetime),
             trailing = page,
             symbol = BOOKMARK_SYMBOLS[btype],
         }
@@ -124,6 +132,26 @@ local function bookmarkRows(bookmark)
             bookmark.ui.annotation:getInsertionIndex({ page = bookmark:getCurrentPageNumber() }) - 1))
     end
     return rows, current
+end
+
+--- A book's highlights and notes as text, for sharing.
+local function highlightsText(bookmark)
+    local props = bookmark.ui.doc_props
+    local parts = { props.display_title }
+    if props.authors then parts[1] = parts[1] .. "\n" .. props.authors:gsub("\n", ", ") end
+    local chapter
+    for _, a in ipairs(bookmark.ui.annotation.annotations) do
+        if a.drawer and a.text and a.text ~= "" then
+            if a.chapter and a.chapter ~= chapter then
+                chapter = a.chapter
+                table.insert(parts, chapter)
+            end
+            local text = T("“%1” (%2)", a.text, bookmark:getBookmarkPageString(a.page))
+            if a.note and a.note ~= "" then text = text .. "\n" .. T(_("Note: %1"), a.note) end
+            table.insert(parts, text)
+        end
+    end
+    return #parts > 1 and table.concat(parts, "\n\n") or nil
 end
 
 function ReaderNativeLists.showBookmarks(bookmark)
@@ -148,7 +176,11 @@ function ReaderNativeLists.showBookmarks(bookmark)
             { id = B_DELETE, title = _("Delete"), symbol = "trash", destructive = true },
         },
         swipe_actions = { B_DELETE, B_EDIT_NOTE },
-        menu = { classicMenuItem() },
+        menu = {
+            highlightsText(bookmark) and { id = ACTION_SHARE, title = _("Share Highlights"), symbol = "square.and.arrow.up" }
+                or classicMenuItem(),
+            highlightsText(bookmark) and classicMenuItem() or nil,
+        },
         on_select = function(id)
             local a = bookmark.ui.annotation.annotations[id]
             if not a then return end
@@ -159,6 +191,10 @@ function ReaderNativeLists.showBookmarks(bookmark)
             if action == ACTION_CLASSIC then
                 list:close()
                 showClassic(bookmark, "onShowBookmark")
+                return
+            end
+            if action == ACTION_SHARE then
+                Device:doShareText(highlightsText(bookmark))
                 return
             end
             local a = bookmark.ui.annotation.annotations[id]
