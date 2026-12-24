@@ -488,3 +488,19 @@ actions aren't shown.
 - Answers are marked as written by AI, since a small model can get things wrong.
 - Never sends more of the book than the reader has reached, except for books
   marked as finished.
+
+As built:
+
+- `frontend/apps/reader/modules/readerassistant.lua` finds the passages and the
+  text, `platform/ios/BookAssistant.swift` asks the model and shows the answer.
+  X-Ray is in the selection menu; the recaps are in the first tab of More.
+- Holding a single capitalized word that iOS's dictionary doesn't have, and that
+  the book never writes in lower case, opens X-Ray instead of an empty dictionary.
+- EPUBs only (anything crengine lays out has X-Ray and the story so far; earlier
+  books have to be EPUBs, which `frontend/epubtext.lua` reads without opening
+  them).
+- About six seconds for each 9,000 characters on a Mac's simulator, so around
+  five minutes for a novel the first time. Given larger parts, the model wrote
+  about one scene and skipped the others.
+- The model isn't told to say what happened "most recently": it got that wrong.
+

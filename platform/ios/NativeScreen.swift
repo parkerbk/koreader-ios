@@ -59,6 +59,7 @@ enum NativeScreens {
         switch name {
         case "appearance": screen = AppearanceScreen.shared
         case "library": screen = LibraryScreen.shared
+        case "assistant": screen = AssistantScreen.shared
         case "backup": screen = BackupScreen.shared
         case "status": screen = BookStatusScreen.shared
         case "stats": screen = StatsScreen.shared

@@ -462,6 +462,7 @@ function ReaderUI:init()
     if Device:hasNativeMenu() then
         self:registerModule("nativebars", require("apps/reader/modules/readernativebars"):new{ view = self.view, ui = self })
         self:registerModule("nativepage", require("apps/reader/modules/readernativepage"):new{ ui = self })
+        self:registerModule("assistant", require("apps/reader/modules/readerassistant"):new{ ui = self })
         self:registerModule("cloudsync", require("apps/reader/modules/readercloudsync"):new{ ui = self })
     end
 

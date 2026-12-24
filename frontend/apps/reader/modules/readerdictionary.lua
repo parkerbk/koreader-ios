@@ -1439,6 +1439,7 @@ function ReaderDictionary:stardictLookup(word, dict_names, fuzzy_search, boxes, 
         })
     end
 
+    if self.ui and self.ui.assistant and self.ui.assistant:takeName(word) then return end
     if Device:hasNativeDictionary()
             or (Device:canExternalDictLookup() and G_reader_settings:isTrue("external_dict_lookup")) then
         Device:doExternalDictLookup(word, G_reader_settings:readSetting("external_dict_lookup_method"), function()

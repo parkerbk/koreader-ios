@@ -254,6 +254,7 @@ function ReaderCloudSync:onCloud(what, values)
 end
 
 function ReaderCloudSync:onCloseDocument()
+    self:save() -- the settings are only saved after this, when it's too late
     self.closed = true
     self.ready = false
     UIManager:unschedule(self.save_func)

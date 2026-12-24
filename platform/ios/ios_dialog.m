@@ -180,6 +180,11 @@ void ko_ios_dictionary_show(const char *term) {
     });
 }
 
+bool ko_ios_dictionary_has(const char *term) {
+    NSString *text = term ? [NSString stringWithUTF8String:term] : nil;
+    return text && [UIReferenceLibraryViewController dictionaryHasDefinitionForTerm:text];
+}
+
 bool ko_ios_dictionary_is_open(void) {
     return g_dictionary_open;
 }
