@@ -302,6 +302,16 @@ Bookshelf's custom-source API for plugins.
 
 Size: large.
 
+As built:
+
+- `frontend/apps/filemanager/nativelibrary.lua` collects the books and sends them
+  to `platform/ios/LibraryScreen.swift`, first all of them, then only changes.
+  Both go through `NativeScreen` (`frontend/ui/widget/nativescreen.lua`,
+  `platform/ios/NativeScreen.swift`), which later screens share.
+- Tabs for Home, Books, Shelves and Search. File Browser, and KOReader's own menu
+  as "Settings and Tools", are in the More menu.
+- Still KOReader's own: book details and the end-of-book dialog.
+
 ## Phase 5: appearance (added 2026-12-24)
 
 One native "Aa" sheet for how the page looks, in place of opening KOReader's
@@ -331,6 +341,10 @@ settings sheet on its first tab. That sheet stays one tap away, as
 - PDFs and comics show the parts that apply: background, night mode, brightness.
 
 Size: medium.
+
+As built: `platform/ios/AppearanceSheet.swift` and
+`frontend/apps/reader/modules/readernativeappearance.lua`. The page-turn style and
+"Keep screen on" from phase 7 are in the same sheet.
 
 ## Phase 6: iCloud sync (added 2026-12-24)
 
@@ -372,6 +386,21 @@ profile. Only the user can add those, in Xcode.
 
 Size: large.
 
+As built:
+
+- `platform/ios/CloudStore.swift` moves files, `frontend/cloudsync.lua` decides
+  what to move, `frontend/cloudmerge.lua` merges (tests in
+  `spec/unit/cloudmerge_spec.lua`), and `readercloudsync.lua` does it for the open
+  book. Settings are in the library's More menu > iCloud.
+- Syncing pauses when the device is signed in to another Apple Account, until the
+  user says to sync with that one. Nothing is copied to it before that.
+- "Delete from iCloud" leaves the copies that other devices have downloaded.
+- While a book is being read, a newer position is offered, not followed.
+- The entitlement is not in the default build, because it needs the capability
+  and profile above. Until then the settings say it was built without iCloud.
+- Checked with two simulators sharing a folder that stands in for iCloud
+  (`KO_CLOUD_DIR`), not yet with the real one.
+
 ## Phase 7: what an e-reader should have (added 2026-12-24)
 
 Checked against Books, Kindle, Kobo and Readest. Already here, and only listed
@@ -400,6 +429,27 @@ Missing, in order:
 9. **VoiceOver on the page**: the page is drawn pixels, so VoiceOver reads nothing
    there today. Put the page's text in an accessibility element.
 10. **Backup and restore**: settings, highlights and statistics as one file.
+
+As built (items 1–6 and 8–10; widgets are left, for the reason given there):
+
+- **Files**: `ios_open.m` and `IncomingFiles.swift` copy, `frontend/ui/incomingfiles.lua`
+  opens.
+- **Page turns, keyboard, screen on, VoiceOver**: `readernativepage.lua`, with
+  `PageTurn.swift` and `PageAccessibility.swift`. The page is one element with
+  the page's text; a three-finger swipe turns it, and reading aloud carries on
+  to the next page. The text is only gathered while VoiceOver is on.
+- **Goal and statistics**: `frontend/ui/readingstats.lua` and `ReadingStats.swift`.
+  A streak lasts until a whole day has gone by without a minute's reading.
+  "Finished" is by the date a book was marked, so changing its rating later
+  moves it.
+- **Siri, Shortcuts, Spotlight**: `ReadingIntents.swift`. The library writes a list
+  of books that Siri can read while Lua isn't running. Shortcuts keep a book's
+  path inside Documents, so moving a book breaks a shortcut to it.
+- **Backup**: `BackupScreen.swift`, `frontend/ui/nativebackup.lua` and
+  `frontend/backupfiles.lua`. A restore is unpacked to `Documents/.restore` and put
+  in place by `ios_loader.m` at the next start. Settings files are code that
+  KOReader runs, so those from a backup are read in a sandbox and written out
+  again as plain data. Fonts, plugins and books are not in it.
 
 ## Not planned
 

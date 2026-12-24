@@ -85,6 +85,40 @@ static void relocate_saved_paths(NSString *documentsDir) {
     [uuid writeToFile:marker atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
 
+/* Puts a restored backup in place, before Lua opens any of the files.
+ * frontend/ui/nativebackup.lua has checked and unpacked it into .restore, and
+ * writes .restore/ready last. Carries on where it was if it's cut short. */
+static void apply_restore(NSString *documentsDir) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *staging = [documentsDir stringByAppendingPathComponent:@".restore"];
+    if (![fm fileExistsAtPath:[staging stringByAppendingPathComponent:@"ready"]]) return;
+
+    NSString *files = [staging stringByAppendingPathComponent:@"files"];
+    BOOL failed = NO;
+    for (NSString *rel in [fm subpathsAtPath:files]) {
+        NSString *from = [files stringByAppendingPathComponent:rel];
+        BOOL isDir = NO;
+        if (![fm fileExistsAtPath:from isDirectory:&isDir] || isDir) continue;
+        NSString *to = [documentsDir stringByAppendingPathComponent:rel];
+        /* What goes with the old file: its older copy, and a database's journal. */
+        for (NSString *suffix in @[ @"", @".old", @"-journal", @"-wal", @"-shm" ]) {
+            [fm removeItemAtPath:[to stringByAppendingString:suffix] error:nil];
+        }
+        NSError *err = nil;
+        [fm createDirectoryAtPath:[to stringByDeletingLastPathComponent]
+            withIntermediateDirectories:YES attributes:nil error:nil];
+        if (![fm moveItemAtPath:from toPath:to error:&err]) {
+            failed = YES;
+            fprintf(stderr, "[%s]: could not restore %s: %s\n", LOGNAME, [rel fileSystemRepresentation],
+                    [[err localizedDescription] UTF8String]);
+        }
+    }
+    fprintf(stderr, "[%s]: restored a backup%s\n", LOGNAME, failed ? ", not all of it" : "");
+    [fm removeItemAtPath:staging error:nil];
+    /* The paths in it can be another installation's. */
+    [fm removeItemAtPath:[documentsDir stringByAppendingPathComponent:@".ko_container"] error:nil];
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
         NSString *resourcePath = [[NSBundle mainBundle] resourcePath];
@@ -138,6 +172,7 @@ int main(int argc, char *argv[]) {
             NSDocumentDirectory, NSUserDomainMask, YES);
         if (docs.count > 0) {
             setenv("KO_HOME", [docs[0] fileSystemRepresentation], 1);
+            apply_restore(docs[0]);
             relocate_saved_paths(docs[0]);
 
             /* PluginLoader auto-registers <data dir>/plugins as an extra

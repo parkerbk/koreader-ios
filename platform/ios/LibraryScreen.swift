@@ -736,6 +736,7 @@ private struct LibraryToolbar: ToolbarContent {
                 Divider()
                 Button("Reading Stats", systemImage: "chart.bar") { model.send("stats") }
                 Button("iCloud", systemImage: "icloud") { model.send("icloud") }
+                Button("Backup", systemImage: "externaldrive") { model.send("backup") }
                 Button("File Browser", systemImage: "folder") { model.send("file_browser") }
                 Button("Settings and Tools", systemImage: "gearshape") { model.send("menu") }
             }

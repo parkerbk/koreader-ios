@@ -35,6 +35,7 @@ local COVER_SPECS = { max_cover_w = 600, max_cover_h = 900 }
 local MAX_DEPTH = 8
 -- KOReader's own folders, which sit next to the books on iOS.
 local DATA_FOLDERS = {
+    Backups = true,
     cache = true, clipboard = true, data = true, docsettings = true, fonts = true,
     hashdocsettings = true, help = true, history = true, ota = true, patches = true,
     plugins = true, screenshots = true, scripts = true, settings = true, styletweaks = true,
@@ -829,6 +830,10 @@ end
 
 function events:stats()
     require("ui/readingstats"):show(self.ui)
+end
+
+function events:backup()
+    require("ui/nativebackup"):show()
 end
 
 function events:icloud()

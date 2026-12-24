@@ -241,13 +241,18 @@ public func ko_ios_share_text(_ text: UnsafePointer<CChar>) {
     let string = String(cString: text)
     DispatchQueue.main.async {
         guard let presenter = ko_ios_top_view_controller() else { return }
-        let controller = UIActivityViewController(activityItems: [string], applicationActivities: nil)
-        if let popover = controller.popoverPresentationController {
-            // iPad: anchor it at the middle of the screen, with no arrow.
-            popover.sourceView = presenter.view
-            popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
-            popover.permittedArrowDirections = []
-        }
-        presenter.present(controller, animated: true)
+        shareItems([string], from: presenter)
     }
+}
+
+@MainActor
+func shareItems(_ items: [Any], from presenter: UIViewController) {
+    let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+    if let popover = controller.popoverPresentationController {
+        // iPad: anchor it at the middle of the screen, with no arrow.
+        popover.sourceView = presenter.view
+        popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+        popover.permittedArrowDirections = []
+    }
+    presenter.present(controller, animated: true)
 }
