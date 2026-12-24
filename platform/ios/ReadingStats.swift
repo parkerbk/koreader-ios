@@ -235,6 +235,9 @@ private struct TimeSection: View {
         let bars = bars
         let unit: Calendar.Component = span == .year ? .month : .day
         let chosen = selected.flatMap { date in bars.last { $0.start <= date } }
+        // Round numbers on the axis, whichever unit it's in.
+        let inHours = (bars.map(\.minutes).max() ?? 0) > 90
+        let scale = inHours ? 60.0 : 1
         Section("Time Read") {
             Picker("Period", selection: $span) {
                 ForEach(Span.allCases, id: \.self) { Text($0.rawValue) }
@@ -247,11 +250,11 @@ private struct TimeSection: View {
                     Text(caption(chosen)).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Chart(bars) { bar in
-                    BarMark(x: .value("Date", bar.start, unit: unit), y: .value("Minutes", bar.minutes), width: .ratio(0.65))
+                    BarMark(x: .value("Date", bar.start, unit: unit), y: .value(inHours ? "Hours" : "Minutes", bar.minutes / scale), width: .ratio(0.65))
                         .clipShape(.rect(topLeadingRadius: 3, topTrailingRadius: 3))
                         .opacity(chosen == nil || chosen?.id == bar.id ? 1 : 0.35)
                     if span != .year, bar.id == bars.last?.id {
-                        RuleMark(y: .value("Goal", goal))
+                        RuleMark(y: .value("Goal", Double(goal) / scale))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                             .foregroundStyle(Color.secondary)
                             .accessibilityLabel("Goal")
@@ -268,7 +271,7 @@ private struct TimeSection: View {
                     AxisMarks(values: .automatic(desiredCount: 3)) { value in
                         AxisGridLine()
                         AxisValueLabel {
-                            if let minutes = value.as(Double.self) { Text(axisLabel(minutes)) }
+                            if let amount = value.as(Double.self) { Text("\(amount.formatted()) \(inHours ? "hr" : "min")") }
                         }
                     }
                 }
@@ -285,11 +288,6 @@ private struct TimeSection: View {
         case .month: .dateTime.month(.abbreviated).day()
         case .year: .dateTime.month(.narrow)
         }
-    }
-
-    private func axisLabel(_ minutes: Double) -> String {
-        minutes >= 60 && minutes.truncatingRemainder(dividingBy: 30) == 0
-            ? "\((minutes / 60).formatted()) hr" : "\(Int(minutes)) min"
     }
 
     private func headline(_ bars: [Bar], _ chosen: Bar?) -> String {

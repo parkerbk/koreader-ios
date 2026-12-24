@@ -25,6 +25,7 @@ function ReaderStatus:addToMainMenu(menu_items)
 end
 
 function ReaderStatus:onShowBookStatus(close_callback)
+    if Device:hasNativeMenu() then return require("apps/reader/modules/readernativestatus").show(self, false, close_callback) end
     local status_page = BookStatusWidget:new{
         ui = self.ui,
         close_callback = close_callback,
@@ -57,6 +58,7 @@ function ReaderStatus:onEndOfBook()
     local settings = G_reader_settings:readSetting("end_document_action") or "pop-up"
     local top_widget = UIManager:getTopmostVisibleWidget() or {}
     if settings == "pop-up" and top_widget.name ~= "end_document" then
+        if Device:hasNativeMenu() then return require("apps/reader/modules/readernativestatus").show(self, true) end
         local button_dialog
         local buttons = {
             {

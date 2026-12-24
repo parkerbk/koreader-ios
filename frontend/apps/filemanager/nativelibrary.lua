@@ -316,9 +316,12 @@ function NativeLibrary:describe(path, file, opened)
     }
 end
 
---- Looks for books that came, went or changed.
-function NativeLibrary:refresh()
-    if self.closed then return end
+--- Fills `books` and `files` if no library has been shown yet.
+function NativeLibrary:load()
+    if not NativeLibrary.loaded then self:gather() end
+end
+
+function NativeLibrary:gather()
     local found = findFiles()
     setAddedTimes(found)
     local opened = getOpenedTimes()
@@ -343,6 +346,12 @@ function NativeLibrary:refresh()
     NativeLibrary.books = books
     NativeLibrary.files = found
     NativeLibrary.loaded = true
+end
+
+--- Looks for books that came, went or changed.
+function NativeLibrary:refresh()
+    if self.closed then return end
+    self:gather()
     self.send_books = true
     self:update()
     self:startScan()

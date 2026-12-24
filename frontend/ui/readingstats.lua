@@ -73,6 +73,18 @@ function ReadingStats.getToday()
     }
 end
 
+--- What was spent on one book, by its id in the database.
+function ReadingStats.getBook(id)
+    return withDB(function(conn)
+        local seconds, days, since = conn:rowexec(string.format([[
+            SELECT sum(duration), count(DISTINCT date(start_time, 'unixepoch', 'localtime')), min(start_time)
+            FROM page_stat_data WHERE id_book = %d;]], tonumber(id)))
+        seconds = tonumber(seconds)
+        if not seconds or seconds < MIN_BOOK_S then return end
+        return { seconds = seconds, days = tonumber(days), since = tonumber(since) }
+    end)
+end
+
 --- The books read the longest since a time.
 local function getTopBooks(since)
     return withDB(function(conn)

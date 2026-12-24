@@ -1505,7 +1505,7 @@ private struct BookCard: View {
     }
 }
 
-private struct RatingView: View {
+struct RatingView: View {
     let rating: Int
     let set: (Int) -> Void
 

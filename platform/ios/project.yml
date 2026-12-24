@@ -90,6 +90,7 @@ targets:
       - path: platform/ios/ReadingIntents.swift
         type: file
       - path: platform/ios/BackupScreen.swift
+      - path: platform/ios/BookStatusSheet.swift
         type: file
       - path: platform/ios/CloudStore.swift
         type: file

@@ -458,3 +458,33 @@ As built (items 1–6 and 8–10; widgets are left, for the reason given there):
   progress sync, FB2 and DjVu.
 - Rewriting third-party plugins. They keep working; a native version of one is
   separate work for that plugin.
+
+As built (end of book and book status, 2026-12-24):
+
+- `platform/ios/BookStatusSheet.swift` with
+  `frontend/apps/reader/modules/readernativestatus.lua`: rating, status, review,
+  time and days spent, sharing highlights, and what to read next.
+  `ReaderStatus` shows it instead of its popup and `BookStatusWidget`; the other
+  end-of-document actions in KOReader's settings still work.
+- `frontend/upnext.lua` picks the next book: the next in the series, else the
+  book being read last, else the newest unread one.
+
+## Phase 8: X-Ray and recaps, on the device
+
+Uses Apple's on-device model (`FoundationModels`, iOS 26 and an Apple
+Intelligence device with it turned on). No text leaves the device: the cloud
+models in the same framework aren't used. Where the model isn't available the
+actions aren't shown.
+
+- **X-Ray**: select a name, then X-Ray. KOReader finds the passages that mention
+  it up to the current page, and the model says who or what it is from those
+  alone, so nothing later in the book is given away. The passages are listed
+  under the answer, and tapping one goes there.
+- **The story so far**: a recap of the open book up to the current page.
+- **Previously**: recaps of the earlier books of a series, offered when a later
+  one is opened. The books have to be on the device.
+- The model reads a few pages at a time, so a book is summarized in parts and
+  the parts are combined. Parts are saved, so each is only done once.
+- Answers are marked as written by AI, since a small model can get things wrong.
+- Never sends more of the book than the reader has reached, except for books
+  marked as finished.

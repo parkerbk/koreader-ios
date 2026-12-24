@@ -135,7 +135,8 @@ local function bookmarkRows(bookmark)
 end
 
 --- A book's highlights and notes as text, for sharing.
-local function highlightsText(bookmark)
+--- A book's highlights and notes as text to share, or nil if it has none.
+function ReaderNativeLists.highlightsText(bookmark)
     local props = bookmark.ui.doc_props
     local parts = { props.display_title }
     if props.authors then parts[1] = parts[1] .. "\n" .. props.authors:gsub("\n", ", ") end
@@ -177,9 +178,9 @@ function ReaderNativeLists.showBookmarks(bookmark)
         },
         swipe_actions = { B_DELETE, B_EDIT_NOTE },
         menu = {
-            highlightsText(bookmark) and { id = ACTION_SHARE, title = _("Share Highlights"), symbol = "square.and.arrow.up" }
+            ReaderNativeLists.highlightsText(bookmark) and { id = ACTION_SHARE, title = _("Share Highlights"), symbol = "square.and.arrow.up" }
                 or classicMenuItem(),
-            highlightsText(bookmark) and classicMenuItem() or nil,
+            ReaderNativeLists.highlightsText(bookmark) and classicMenuItem() or nil,
         },
         on_select = function(id)
             local a = bookmark.ui.annotation.annotations[id]
@@ -194,7 +195,7 @@ function ReaderNativeLists.showBookmarks(bookmark)
                 return
             end
             if action == ACTION_SHARE then
-                Device:doShareText(highlightsText(bookmark))
+                Device:doShareText(ReaderNativeLists.highlightsText(bookmark))
                 return
             end
             local a = bookmark.ui.annotation.annotations[id]
