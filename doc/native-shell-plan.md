@@ -302,6 +302,105 @@ Bookshelf's custom-source API for plugins.
 
 Size: large.
 
+## Phase 5: appearance (added 2026-12-24)
+
+One native "Aa" sheet for how the page looks, in place of opening KOReader's
+settings sheet on its first tab. That sheet stays one tap away, as
+"All settings".
+
+- **Background**: a day background and a night background, chosen separately.
+  Day: White, Paper, Cream, Sepia, Gray, Green, or any color from the system
+  color picker. Night: Black, Charcoal, Brown, Navy, or any dark color.
+- **Text contrast**: a slider that softens black on white (and white on black),
+  for glare.
+- **Night mode**: Off, On, or automatic. Automatic follows one of:
+  - the device's own light or dark appearance (the default choice, and it covers
+    iOS's own sunset schedule with no location permission);
+  - sunset to sunrise, worked out from the location KOReader already asks for;
+  - set hours.
+  Switching night mode by hand holds until the next automatic change, as iOS
+  does. The AutoWarmth plugin's own night mode is left alone, but the two can't
+  both be on: turning this on turns that schedule off.
+- **Font**: every installed font, shown in its own face, with search, recently
+  used ones first, and "Add font" to import a .ttf or .otf from Files. Size,
+  weight, line spacing, margins, justification and columns are in the same sheet
+  and change the page behind it as they move.
+- **Brightness**: the system brightness, as in Books.
+- **For this book or all books**: font and layout changes apply to the open book
+  as KOReader does; "Use for all books" makes them the default.
+- PDFs and comics show the parts that apply: background, night mode, brightness.
+
+Size: medium.
+
+## Phase 6: iCloud sync (added 2026-12-24)
+
+Reading position and the book library follow the user between their devices with
+no account or server beyond iCloud. KOReader's own progress sync (kosync) stays
+for non-Apple devices.
+
+Where it lives: the app's iCloud Drive container, so files show in Files under
+"KOReader" and count against the user's own storage.
+
+    Documents/Books/…                    the books themselves
+    Documents/Sync/<book id>/<device>.json    one device's state for one book
+
+- **Book id** is KOReader's partial MD5, so a renamed file is still the same book.
+- **Each device only ever writes its own files.** Two devices never write one
+  file, so iCloud has no conflicts to resolve, and merging is a plain rule:
+  the newest state wins.
+- **Reading position**: the xpointer for EPUB and the page for PDF, with percent,
+  status, rating and time. Written when a book closes, when the app goes to the
+  background, and a few seconds after page turns stop. When a book opens, a newer
+  position from another device moves the page there, with a message that names
+  the device and can undo it. A position is never moved while reading.
+- **Highlights, notes and bookmarks**: merged by position and time, with deletions
+  kept as markers so a deleted highlight doesn't come back.
+- **Library**: a book added on one device is copied to `Books/`. On other devices
+  it shows in the library with its cover and a cloud symbol, and downloads when
+  tapped, then stays on the device. "Remove download" takes the local copy away
+  and keeps it in iCloud; "Delete everywhere" removes it from both.
+- **Library details** (title, author, series, a small cover) are in the book's
+  sync folder, so a book shows properly before it's downloaded.
+- **Settings**: a switch for position and one for the library, what is waiting to
+  upload, and "Sync now". Books over Wi-Fi only is the default for large files.
+- **Signed out of iCloud, or full**: everything keeps working locally, and the
+  settings screen says why nothing syncs.
+
+Needs from the Apple account: the iCloud capability and a container
+(`iCloud.com.bparker2003.koreaderios`) on the App ID, and a new App Store
+profile. Only the user can add those, in Xcode.
+
+Size: large.
+
+## Phase 7: what an e-reader should have (added 2026-12-24)
+
+Checked against Books, Kindle, Kobo and Readest. Already here, and only listed
+so they aren't built twice: read aloud with Lock Screen controls, dictionary and
+Wikipedia, translation, full-text search, highlights and notes, reading
+statistics, vocabulary builder, OPDS and Calibre, highlight export, auto page
+turn, scrolling view, page-turn gestures, two columns on the Duo.
+
+Missing, in order:
+
+1. **Open and import books**: tapping an EPUB in Files, Mail or Safari, or sharing
+   it to KOReader, copies it into the library and opens it. Covers every format
+   KOReader reads, not only EPUB and PDF. "Add books" in the library picks several
+   files at once.
+2. **Screen stays on while reading**, and is let go after ten minutes without a
+   page turn.
+3. **Page-turn style**: none, slide or fade.
+4. **Reading goal and streak**: minutes a day, days in a row, and books finished
+   this year, in a native statistics screen fed by the statistics plugin.
+5. **Highlights as text**: share a book's highlights and notes from the list.
+6. **Page turns from a keyboard**: arrows, space and Page Up/Down on an iPad
+   keyboard. Bluetooth page turners already send these.
+7. **Home Screen and Lock Screen widgets**: the current book, and the goal. Needs an
+   app extension, an app group and profiles for both.
+8. **Siri, Shortcuts and Spotlight**: "Continue reading", and books in Spotlight.
+9. **VoiceOver on the page**: the page is drawn pixels, so VoiceOver reads nothing
+   there today. Put the page's text in an accessibility element.
+10. **Backup and restore**: settings, highlights and statistics as one file.
+
 ## Not planned
 
 - A Swift rendering engine or Readium. That gives up plugin compatibility, KOReader

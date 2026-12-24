@@ -1,6 +1,6 @@
 # KOReader for iOS / iPadOS — Project Spec
 
-Status: living document, last updated 2026-10-30.
+Status: living document, last updated 2026-12-24.
 
 This fork (`parkerbk/koreader-ios`, based on `hezi/koreader-ios`) ships
 KOReader as a sideloadable iOS / iPadOS app. It tracks upstream
@@ -399,7 +399,14 @@ Risks:
   mode on, but that's unconfirmed on a device. The native queue holds 600
   sentences so speech doesn't depend on it.
 
-## 10. Open questions
+## 10. Appearance, iCloud sync and e-reader features
+
+Designed in [`native-shell-plan.md`](native-shell-plan.md): the native library
+(phase 4), background, fonts and automatic night mode (phase 5), iCloud sync of
+reading position and library (phase 6), and the remaining gaps against other
+e-readers (phase 7).
+
+## 11. Open questions
 
 - Does SDL3 on iOS emit `WINDOW_PIXEL_SIZE_CHANGED` reliably on fold /
   unfold, or does the scene get torn down and recreated? If the scene
