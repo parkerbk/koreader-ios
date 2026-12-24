@@ -864,6 +864,13 @@ FileManager.onBookMetadataChanged = FileManager.onRefresh
 
 function FileManager:onHome()
     UIManager:setSuspendRepaints(false)
+    if Device:hasNativeMenu() then
+        local NativeLibrary = require("apps/filemanager/nativelibrary")
+        if NativeLibrary.isEnabled() then
+            NativeLibrary.open(self)
+            return true
+        end
+    end
     if not self.file_chooser:goHome() then
         self:setHome()
     end
@@ -1328,6 +1335,7 @@ function FileManager:showFiles(path, focused_file, selected_files)
         selected_files = selected_files,
     }
     UIManager:show(file_manager)
+    if Device:hasNativeMenu() then require("apps/filemanager/nativelibrary").attach(file_manager) end
 end
 
 --- A shortcut to execute mv.

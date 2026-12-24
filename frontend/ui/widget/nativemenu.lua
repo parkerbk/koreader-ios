@@ -85,6 +85,7 @@ function NativeMenu.attach(menu)
     menu.native_saved = { paintTo = rawget(host, "paintTo"), covers_fullscreen = host.covers_fullscreen }
     host.paintTo = function() end
     host.covers_fullscreen = false
+    host.over_cover = true -- see NativeScreen
     menu.native_title = menu.native_title or menu.title
     menu.native_subtitle = menu.native_subtitle or menu.subtitle
 
@@ -178,6 +179,7 @@ function NativeMenu.detach(menu, classic)
         if host and menu.native_saved then
             host.paintTo = menu.native_saved.paintTo
             host.covers_fullscreen = menu.native_saved.covers_fullscreen
+            host.over_cover = nil
             menu.native_saved = nil
         end
         if menu.title_bar then

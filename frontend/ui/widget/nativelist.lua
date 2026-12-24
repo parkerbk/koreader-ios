@@ -45,6 +45,7 @@ local EV_SELECT, EV_ACTION, EV_DISMISSED = 1, 2, 3
 
 local NativeList = WidgetContainer:extend{
     name = "nativelist",
+    over_cover = true, -- see NativeScreen
     key = "list",
     title = "",
     style = "plain",

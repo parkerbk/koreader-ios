@@ -681,6 +681,7 @@ function BookInfoManager:terminateBackgroundJobs()
         -- (the next scheduled tick will see nil state and bail out).
         self._ios_chunk_state = nil
         UIManager:allowStandby()
+        self:restoreCreCache()
     end
     logger.dbg("terminating", #self.subprocesses_pids, "subprocesses")
     for i=1, #self.subprocesses_pids do
@@ -690,6 +691,17 @@ end
 
 function BookInfoManager:isExtractingInBackground()
     return #self.subprocesses_pids > 0 or self._ios_chunk_state ~= nil
+end
+
+--- Without a subprocess, extraction leaves crengine on our temporary cache:
+-- put it back on its own, or books would open without their saved layout.
+function BookInfoManager:restoreCreCache()
+    if self.cre_cache_overriden then
+        self.cre_cache_overriden = false
+        require("document/credocument").cacheInit()
+        self.cleanup_needed = true
+        self:cleanUp()
+    end
 end
 
 -- iOS: process one file per UIManager tick so the UI stays responsive
@@ -702,6 +714,7 @@ function BookInfoManager:_iosProcessNextChunk()
         logger.dbg("iOS BG extraction done")
         self._ios_chunk_state = nil
         UIManager:allowStandby()
+        self:restoreCreCache()
         if self.delayed_cleanup then
             self.delayed_cleanup = false
             self:cleanUp()

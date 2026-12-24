@@ -451,6 +451,9 @@ To:
         },
     }
 
+    if Device:hasNativeMenu() then
+        self.menu_items.native_library = require("apps/filemanager/nativelibrary").genMenuItem(self.ui)
+    end
     self.menu_items.show_filter = self:getShowFilterMenuTable()
     self.menu_items.sort_by = self:getSortingMenuTable()
     self.menu_items.reverse_sorting = {

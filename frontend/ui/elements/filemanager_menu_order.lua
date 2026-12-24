@@ -11,6 +11,8 @@ local order = {
         "main",
     },
     filemanager_settings = {
+        "native_library", -- if Device:hasNativeMenu()
+        "----------------------------",
         "filemanager_display_mode",
         "filebrowser_settings",
         "----------------------------",

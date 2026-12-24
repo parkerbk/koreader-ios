@@ -180,8 +180,15 @@ function ReaderNativeBars:timeLeftText(pageno)
         -- The clock format would read 00:00.
         return in_chapter and _("Under a minute left in chapter") or _("Under a minute left in book")
     end
-    local time = statistics:getTimeForPages(left)
-    if not time then return "" end
+    local minutes = math.floor(left * avg_time / 60 + 0.5)
+    local time
+    if minutes < 60 then
+        time = T(_("%1 min"), minutes)
+    elseif minutes < 600 then
+        time = T(_("%1 hr %2 min"), math.floor(minutes / 60), minutes % 60)
+    else
+        time = T(_("%1 hr"), math.floor(minutes / 60 + 0.5))
+    end
     if in_chapter then
         return T(_("%1 left in chapter"), time)
     end

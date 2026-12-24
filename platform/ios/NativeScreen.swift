@@ -58,6 +58,7 @@ enum NativeScreens {
         let screen: NativeScreen
         switch name {
         case "appearance": screen = AppearanceScreen.shared
+        case "library": screen = LibraryScreen.shared
         default: return nil
         }
         let host: NativeScreenHost

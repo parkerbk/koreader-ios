@@ -45,6 +45,7 @@ local EV_ACTION, EV_PREVIOUS, EV_NEXT, EV_DISMISSED = 1, 2, 3, 4
 
 local NativeRichSheet = WidgetContainer:extend{
     name = "nativerichsheet",
+    over_cover = true, -- see NativeScreen
     covers_fullscreen = false,
     key = "rich",
     title = "",

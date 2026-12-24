@@ -43,6 +43,7 @@ function NativeTouchMenu:init()
     self.close_callback = self.close_callback or function()
         UIManager:close(self.show_parent)
     end
+    self.show_parent.over_cover = true -- see NativeScreen
     self.titles = {}
     self.tab_symbols = {}
     for i, tab in ipairs(self.tab_item_table) do
