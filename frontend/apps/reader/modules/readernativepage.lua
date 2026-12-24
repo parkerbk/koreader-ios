@@ -15,7 +15,7 @@ local T = require("ffi/util").template
 local _ = require("gettext")
 
 ffi.cdef[[
-void ko_ios_page_turn(bool slide, bool forward);
+void ko_ios_page_turn(int style, bool forward, bool spread);
 void ko_ios_keep_awake(bool on);
 bool ko_ios_voiceover_is_on(void);
 void ko_ios_page_text(const char *text, const char *page);
@@ -23,6 +23,8 @@ void ko_ios_page_text(const char *text, const char *page);
 
 -- Without a page turn for this long, the screen may go to sleep.
 local AWAKE_S = 10 * 60
+
+local STYLES = { fade = 0, slide = 1, curl = 2 }
 
 local ReaderNativePage = InputContainer:extend{}
 
@@ -38,7 +40,7 @@ function ReaderNativePage:init()
 end
 
 function ReaderNativePage.getStyle()
-    return G_reader_settings:readSetting("page_turn_style") or "slide"
+    return G_reader_settings:readSetting("page_turn_style") or "curl"
 end
 
 function ReaderNativePage:stayAwake()
@@ -124,7 +126,8 @@ function ReaderNativePage:onPageUpdate(page)
     if style ~= "none" and from and math.abs(page - from) <= 2 and self:isPaged() and not Device.screen_saver_mode then
         local forward = page > from
         if self.ui.view.inverse_reading_order then forward = not forward end
-        ffi.C.ko_ios_page_turn(style == "slide", forward)
+        local spread = self.ui.rolling and self.ui.document:getVisiblePageCount() == 2
+        ffi.C.ko_ios_page_turn(STYLES[style] or 0, forward, spread or false)
     end
 end
 

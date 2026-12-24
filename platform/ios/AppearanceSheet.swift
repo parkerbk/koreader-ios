@@ -51,7 +51,7 @@ struct AppearanceSnapshot: Decodable {
     var sunset: Int?
     var sunrise: Int?
     var locating: Bool?
-    /// none, slide or fade
+    /// none, curl, slide or fade
     var page_turn: String
     var stay_awake: Bool
 }
@@ -173,6 +173,7 @@ private struct AppearanceView: View {
                     }
                     Section {
                         Picker("Page turn", selection: Binding(get: { snapshot.page_turn }, set: { set("page_turn", $0) })) {
+                            Text("Curl").tag("curl")
                             Text("Slide").tag("slide")
                             Text("Fade").tag("fade")
                             Text("None").tag("none")

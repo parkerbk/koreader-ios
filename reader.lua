@@ -285,7 +285,10 @@ else
     local start_with = G_reader_settings:readSetting("start_with") or "filemanager"
 
     local QuickStart = require("ui/quickstart")
-    if not QuickStart:isShown() then
+    if Device:hasNativeMenu() then
+        -- The guide is about menus that aren't there, and a file that's gone won't be back.
+        if lfs.attributes(last_file or "", "mode") ~= "file" then start_with = "filemanager" end
+    elseif not QuickStart:isShown() then
         start_with = "last"
         last_file = QuickStart:getQuickStart()
     end

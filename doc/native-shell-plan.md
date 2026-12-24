@@ -430,7 +430,7 @@ Missing, in order:
    files at once.
 2. **Screen stays on while reading**, and is let go after ten minutes without a
    page turn.
-3. **Page-turn style**: none, slide or fade.
+3. **Page-turn style**: curl, slide, fade or none.
 4. **Reading goal and streak**: minutes a day, days in a row, and books finished
    this year, in a native statistics screen fed by the statistics plugin.
 5. **Highlights as text**: share a book's highlights and notes from the list.
@@ -447,6 +447,8 @@ As built (items 1–6 and 8–10; widgets are left, for the reason given there):
 
 - **Files**: `ios_open.m` and `IncomingFiles.swift` copy, `frontend/ui/incomingfiles.lua`
   opens.
+- **Page curl**: UIKit's own (`UIPageViewController`) between pictures of the old
+  and the new page. Two pages side by side turn around the middle.
 - **Page turns, keyboard, screen on, VoiceOver**: `readernativepage.lua`, with
   `PageTurn.swift` and `PageAccessibility.swift`. The page is one element with
   the page's text; a three-finger swipe turns it, and reading aloud carries on
@@ -466,6 +468,10 @@ As built (items 1–6 and 8–10; widgets are left, for the reason given there):
   iCloud settings and plugin folder are kept. Fonts, plugins and books are not in it.
 
 ## Not planned
+
+- **The book's cover on iPhone Duo's outer screen while reading on the inner
+  one**: iOS 27.3 only shows an app's content there during camera capture
+  (`UISceneAccessory.cameraCapture`), so the camera would have to run.
 
 - A Swift rendering engine or Readium. That gives up plugin compatibility, KOReader
   progress sync, FB2 and DjVu.
