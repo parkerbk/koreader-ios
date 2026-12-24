@@ -22,8 +22,9 @@ local MANIFEST = "KOReader backup.json"
 local VERSION = 1
 local MAX_FILE = 256 * 1024 * 1024
 local MAX_TOTAL = 1024 * 1024 * 1024
--- What makes this device itself: two with one id would overwrite each other in iCloud.
-local OWN_SETTINGS = { "device_id", "cloud_device_name", "cloud_positions", "cloud_library", "cloud_wifi_only" }
+-- Not taken from a backup. What makes this device itself (two with one id would
+-- overwrite each other in iCloud), and where KOReader looks for code to run.
+local OWN_SETTINGS = { "extra_plugin_paths", "device_id", "cloud_device_name", "cloud_positions", "cloud_library", "cloud_wifi_only" }
 
 local NativeBackup = {}
 
@@ -166,6 +167,7 @@ function NativeBackup:show()
     local state = {}
     local folder = DataStorage:getDataDir() .. "/cache/backup"
     local chosen
+    local picked = 0
 
     local events = {}
     function events.create()
@@ -179,6 +181,11 @@ function NativeBackup:show()
     function events.choose(values)
         local info, err = self.inspect(values.path)
         chosen = info and values.path
+        if info then
+            -- So that picking the same file again asks again.
+            picked = picked + 1
+            info.pick = picked
+        end
         state = info and { found = info } or { error = err or "not_backup" }
     end
     function events.cancel()

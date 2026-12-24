@@ -183,7 +183,7 @@ local function findFiles()
         local ok, iter, dir_obj = pcall(lfs.dir, dir)
         if not ok then return end
         for name in iter, dir_obj do
-            if name:sub(1, 1) ~= "." and not name:match("%.sdr$")
+            if name:sub(1, 1) ~= "." and not name:match("%.sdr$") and not name:match("^KOReader Backup.*%.zip$")
                     and not (dir == data_dir and (DATA_FOLDERS[name] or name:match("%.log$"))) then
                 local path = dir .. "/" .. name
                 local attr = lfs.attributes(path)

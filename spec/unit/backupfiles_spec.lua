@@ -25,9 +25,26 @@ describe("Backup files", function()
         local data = { a = 1, ["b c"] = { true, "two\nlines \"quoted\"", 0.25 }, [3] = false }
         assert.are.same(data, BackupFiles.readData(BackupFiles.clean("history.lua", BackupFiles.writeData(data))))
     end)
+    it("keeps a file that is a list of entries", function()
+        local text = 'LookupEntry{ ["index"] = 1, ["data"] = { "a" } }\nLookupEntry{ ["index"] = 2 }\n'
+        local _, entries = BackupFiles.readData(BackupFiles.clean("settings/lookup_history.lua", text))
+        assert.are.same({
+            { name = "LookupEntry", data = { index = 1, data = { "a" } } },
+            { name = "LookupEntry", data = { index = 2 } },
+        }, entries)
+    end)
+    it("reads all that Lua's own %q writes", function()
+        local text = {}
+        for i = 0, 255 do text[i + 1] = string.char(i) end
+        text = table.concat(text) .. "1\0002\r\n\\n"
+        assert.are.same({ text, -1.5, 1e20, 0.1 }, BackupFiles.readData("-- /a/path\nreturn "
+            .. string.format("{ %q, -1.5, 1e+20, [4] = 0.1, }\n", text)))
+        assert.are.same({ a = 1, b = { "x" } }, BackupFiles.readData("return { a = 1; b = { 'x' }, c = nil --[[ LOOP: ]] }"))
+    end)
     it("refuses code", function()
         for _, text in ipairs{ "os.execute('ls') return {}", "return { f = function() end }", "return require('ffi')",
-                "while true do end", "return 5", "not lua", "\27LJ" } do
+                "while true do end", "XEntry{ f = XEntry }", "XEntry(5)", "return 5", "return {} os.exit()",
+                "return { ('x'):rep(9) }", "return { 1 + 1 }", "return " .. ("{"):rep(99) .. ("}"):rep(99), "return { x }", "return { 'a }", "not lua", "\27LJ" } do
             assert.is_nil(BackupFiles.clean("history.lua", text))
         end
     end)

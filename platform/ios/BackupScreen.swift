@@ -12,6 +12,7 @@ private struct BackupSnapshot: Decodable {
         var created: Double
         var device: String?
         var books: Int
+        var pick: Int
     }
     struct State: Decodable {
         /// A new backup, and how many have been made.
@@ -105,7 +106,7 @@ private struct BackupView: View {
         }
         .disabled(model.isBusy)
         Section {
-            Button("Restore from a Backup…") { isChoosing = true }
+            Button("Restore from a Backup…", action: choose)
                 .confirmationDialog("Restore this backup?", isPresented: $isConfirming, titleVisibility: .visible) {
                     Button("Restore", role: .destructive) { send("restore") }
                     Button("Cancel", role: .cancel) { postScreenEvent("backup", "cancel") }
@@ -141,6 +142,17 @@ private struct BackupView: View {
         readError = nil
         model.isBusy = true
         postScreenEvent("backup", event, values)
+    }
+
+    private func choose() {
+        #if targetEnvironment(simulator)
+        // The file picker can't be driven there.
+        if let path = ProcessInfo.processInfo.environment["KO_RESTORE"] {
+            send("choose", ["path": path])
+            return
+        }
+        #endif
+        isChoosing = true
     }
 
     private func share() {

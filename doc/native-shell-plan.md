@@ -448,8 +448,9 @@ As built (items 1–6 and 8–10; widgets are left, for the reason given there):
 - **Backup**: `BackupScreen.swift`, `frontend/ui/nativebackup.lua` and
   `frontend/backupfiles.lua`. A restore is unpacked to `Documents/.restore` and put
   in place by `ios_loader.m` at the next start. Settings files are code that
-  KOReader runs, so those from a backup are read in a sandbox and written out
-  again as plain data. Fonts, plugins and books are not in it.
+  KOReader runs, so those from a backup are never run: a parser that knows only
+  plain data reads them, and they're written out again. The device's own id,
+  iCloud settings and plugin folder are kept. Fonts, plugins and books are not in it.
 
 ## Not planned
 
