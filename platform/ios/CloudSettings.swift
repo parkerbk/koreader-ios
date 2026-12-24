@@ -45,6 +45,7 @@ final class CloudSettingsScreen: NativeScreen {
 private struct CloudSettingsView: View {
     let model: CloudModel
     @State private var deviceName = ""
+    @State private var confirmingAccount = false
     @FocusState private var naming: Bool
 
     var body: some View {
@@ -72,7 +73,12 @@ private struct CloudSettingsView: View {
                 Section {
                     Label(problem, systemImage: "exclamationmark.icloud")
                     if snapshot.state == "other_account" {
-                        Button("Sync with This Account") { postScreenEvent("icloud", "use_account") }
+                        Button("Sync with This Account") { confirmingAccount = true }
+                            .confirmationDialog("Sync with this account?", isPresented: $confirmingAccount, titleVisibility: .visible) {
+                                Button("Sync") { postScreenEvent("icloud", "use_account") }
+                            } message: {
+                                Text("Your place, highlights and notes in every book on this device will be copied to this Apple Account\(snapshot.library ? ", and so will the books" : "").")
+                            }
                     }
                 }
             }

@@ -51,6 +51,9 @@ struct AppearanceSnapshot: Decodable {
     var sunset: Int?
     var sunrise: Int?
     var locating: Bool?
+    /// none, slide or fade
+    var page_turn: String
+    var stay_awake: Bool
 }
 
 @MainActor
@@ -167,6 +170,16 @@ private struct AppearanceView: View {
                     NightModeSection(snapshot: snapshot)
                     if let text = snapshot.text {
                         LayoutSection(text: text)
+                    }
+                    Section {
+                        Picker("Page turn", selection: Binding(get: { snapshot.page_turn }, set: { set("page_turn", $0) })) {
+                            Text("Slide").tag("slide")
+                            Text("Fade").tag("fade")
+                            Text("None").tag("none")
+                        }
+                        Toggle("Keep screen on", isOn: Binding(get: { snapshot.stay_awake }, set: { set("stay_awake", $0) }))
+                    } footer: {
+                        Text("The screen can still turn off after ten minutes on the same page.")
                     }
                     Section {
                         if let text = snapshot.text {

@@ -106,6 +106,8 @@ function ReaderNativeAppearance:show(ui)
             sunset = set,
             sunrise = rise,
             locating = locating,
+            page_turn = require("apps/reader/modules/readernativepage").getStyle(),
+            stay_awake = G_reader_settings:nilOrTrue("stay_awake"),
         }
         if has_text and not fonts_sent then
             fonts_sent = true
@@ -121,6 +123,11 @@ function ReaderNativeAppearance:show(ui)
     end
 
     local setters = {
+        page_turn = function(style) G_reader_settings:saveSetting("page_turn_style", style) end,
+        stay_awake = function(on)
+            G_reader_settings:saveSetting("stay_awake", on)
+            ui.nativepage:stayAwake()
+        end,
         font = function(face)
             ui.font:onSetFont(face)
             ui.font:addToRecentlySelectedList(face)

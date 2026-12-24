@@ -155,7 +155,7 @@ function NativeLibrary.getBooksDir()
     return home .. "/Books"
 end
 
-local function getFormats()
+function NativeLibrary.getFormats()
     local formats = {}
     for extension in pairs(DocumentRegistry:getExtensions()) do
         if not DocumentRegistry:isImageFile("a." .. extension) then
@@ -558,7 +558,7 @@ end
 function NativeLibrary:makeSnapshot()
     local result = {
         books_dir = NativeLibrary.getBooksDir(),
-        formats = getFormats(),
+        formats = NativeLibrary.getFormats(),
         left = self.scanning and #self.scan_queue - self.scan_index + 1 or nil,
         loading = not NativeLibrary.loaded or nil,
         detail = self.detail,

@@ -111,8 +111,9 @@ final class CloudStore: NSObject, @unchecked Sendable {
     /// people must not mix.
     private func isSameAccount(_ token: any NSCoding & NSObjectProtocol) -> Bool {
         guard let accountFile else { return false }
-        if let data = try? Data(contentsOf: accountFile) {
-            guard let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return false }
+        if FileManager.default.fileExists(atPath: accountFile.path) {
+            guard let data = try? Data(contentsOf: accountFile),
+                  let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return false }
             coder.requiresSecureCoding = false // Apple doesn't say what class a token is
             return token.isEqual(coder.decodeObject(forKey: NSKeyedArchiveRootObjectKey))
         }
@@ -121,15 +122,31 @@ final class CloudStore: NSObject, @unchecked Sendable {
         return true
     }
 
+    /// Asked again right before anything is copied: a transfer can wait for long.
+    private func checkAccount() throws {
+        #if targetEnvironment(simulator)
+        if isFolder { return }
+        #endif
+        guard let token = FileManager.default.ubiquityIdentityToken, isSameAccount(token) else {
+            throw CocoaError(.ubiquitousFileUnavailable)
+        }
+    }
+
     /// The user wants to sync with the account that's signed in now: what came
     /// from the other one goes, and this device's own state is written anew.
     func useThisAccount() {
         work.async {
             guard let mirror = self.mirror, let accountFile = self.accountFile else { return }
             let sync = mirror.appendingPathComponent("Sync", isDirectory: true)
-            try? FileManager.default.removeItem(at: sync)
-            try? FileManager.default.createDirectory(at: sync, withIntermediateDirectories: true)
-            try? FileManager.default.removeItem(at: accountFile)
+            do {
+                let files = FileManager.default
+                if files.fileExists(atPath: sync.path) { try files.removeItem(at: sync) }
+                try files.createDirectory(at: sync, withIntermediateDirectories: true)
+                if files.fileExists(atPath: accountFile.path) { try files.removeItem(at: accountFile) }
+            } catch {
+                NSLog("cloud: can't change accounts: %@", error.localizedDescription)
+                return
+            }
             postScreenEvent("cloud", "new_account")
             self.connect()
         }
@@ -298,6 +315,7 @@ final class CloudStore: NSObject, @unchecked Sendable {
             do {
                 try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
                                                         withIntermediateDirectories: true)
+                try self.checkAccount()
                 try Data(contentsOf: source).write(to: target, options: .atomic)
                 try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: target.path)
                 done = true
@@ -331,6 +349,7 @@ final class CloudStore: NSObject, @unchecked Sendable {
                 var error: NSError?
                 NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &error) { target in
                     do {
+                        try self.checkAccount()
                         let files = FileManager.default
                         try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                         if !files.fileExists(atPath: target.path) { try files.copyItem(at: source, to: target) }
@@ -352,6 +371,7 @@ final class CloudStore: NSObject, @unchecked Sendable {
                 var failure: Error?
                 var values: [String: Any] = [:]
                 do {
+                    try self.checkAccount()
                     // Reading it is what downloads it.
                     let copy = try copyBook(root.appendingPathComponent(path), into: folder, formats: formats)
                     values["path"] = copy.path
@@ -399,12 +419,12 @@ public func ko_ios_cloud_start(_ mirror: UnsafePointer<CChar>, _ device: UnsafeP
                             device: String(cString: device))
 }
 
-/// This device's states in the mirror changed.
 @_cdecl("ko_ios_cloud_use_account")
 public func ko_ios_cloud_use_account() {
     CloudStore.shared.useThisAccount()
 }
 
+/// This device's states in the mirror changed.
 @_cdecl("ko_ios_cloud_push")
 public func ko_ios_cloud_push() {
     CloudStore.shared.pushSoon()

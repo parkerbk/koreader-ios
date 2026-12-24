@@ -45,6 +45,8 @@ targets:
     type: application
     platform: iOS
     sources:
+      - path: platform/ios/ios_open.m
+        type: file
       - path: platform/ios/ios_loader.m
         type: file
       - path: platform/ios/ios_filepicker.m
@@ -76,6 +78,10 @@ targets:
       - path: platform/ios/NativeScreen.swift
         type: file
       - path: platform/ios/CloudSettings.swift
+        type: file
+      - path: platform/ios/IncomingFiles.swift
+        type: file
+      - path: platform/ios/PageTurn.swift
         type: file
       - path: platform/ios/CloudStore.swift
         type: file

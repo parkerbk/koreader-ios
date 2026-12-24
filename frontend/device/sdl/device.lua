@@ -738,7 +738,10 @@ function Device:UIManagerReady(uimgr)
         require("device/sdl/ioslog").start(UIManager)
         require("ui/pageappearance"):start(UIManager)
         -- Later: it needs modules that need the device.
-        UIManager:nextTick(function() require("cloudsync"):start() end)
+        UIManager:nextTick(function()
+            require("cloudsync"):start()
+            require("ui/incomingfiles"):start()
+        end)
     end
 end
 
