@@ -31,6 +31,7 @@ rsync -aL \
     "${STAGING}/" "${APP}/app/"
 
 platform/ios/write-git-rev.sh . "${APP}/app"
+platform/ios/precompile-lua.sh "${APP}/app"
 
 for entry in libluajit.dylib:luajit libSDL3.0.dylib:SDL3 libkoreader-monolibtic.dylib:koreader-monolibtic; do
     dylib="${entry%%:*}"

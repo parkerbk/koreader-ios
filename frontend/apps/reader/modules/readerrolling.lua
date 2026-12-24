@@ -52,6 +52,9 @@ local koreader_pid = ffi.C.getpid()
     it in explicit page turning. And use that xpointer for non-page-turning
     rendering.
 --]]
+-- iOS allows about five seconds to go to the background.
+local BACKGROUND_CACHE_MS = 2500
+
 local ReaderRolling = InputContainer:extend{
     pan_rate = 30,  -- default 30 ops, will be adjusted in readerui
     rendering_hash = 0,
@@ -344,6 +347,21 @@ function ReaderRolling:onSaveSettings()
     self.ui.doc_settings:saveSetting("last_xpointer", self.xpointer)
     self.ui.doc_settings:saveSetting("hide_nonlinear_flows", self.hide_nonlinear_flows)
     self.ui.doc_settings:saveSetting("partial_rerendering", self.partial_rerendering)
+end
+
+--- iOS ends apps in the background without notice, so the document may never be
+-- closed, which is what completes its cache file. Without it, the next launch
+-- has to lay out the whole book again.
+function ReaderRolling:onAppBackground()
+    local document = self.ui.document
+    if self.rendering_state ~= self.RENDERING_STATE.FULLY_RENDERED or not document:hasCacheFile()
+            or not document:isCacheFileStale() or document:isBuiltDomStale() then
+        return
+    end
+    local start_time = time.now()
+    local ok = document:updateCacheFile(BACKGROUND_CACHE_MS)
+    logger.info(string.format("cre cache %s in %.3f seconds", ok and "completed" or "not completed",
+        time.to_s(time.since(start_time))))
 end
 
 function ReaderRolling:onReaderReady()

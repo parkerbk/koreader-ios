@@ -62,9 +62,9 @@ rsync -aL --delete --delete-excluded \
 
 "${SRCROOT}/platform/ios/write-git-rev.sh" "${SRCROOT}" "${APP_DIR}/app"
 
-# --- 1.5) Precompile every .lua to LuaJIT bytecode in place. Skips if
-# we don't have a host luajit available; only a perf optimisation.
-"${SRCROOT}/platform/ios/precompile-lua.sh" "${APP_DIR}/app" || true
+# --- 1.5) Precompile every .lua to LuaJIT bytecode in place. Fails the build
+# if it can't: the app would still work, but launch much slower.
+"${SRCROOT}/platform/ios/precompile-lua.sh" "${APP_DIR}/app"
 
 # --- 1.6) First-run seeds. ios_loader.m copies app/seed/plugins/* into the
 # writable Documents/plugins on first launch, so plugins that update

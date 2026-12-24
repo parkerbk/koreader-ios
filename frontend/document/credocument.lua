@@ -134,7 +134,7 @@ function CreDocument:engineInit()
         -- we need to initialize the CRE font list
         local fonts = FontList:getFontList()
         for k, v in ipairs(fonts) do
-            if not v:find("/urw/") and not v:find("/nerdfonts/symbols.ttf") then
+            if not v:find("/urw/") and not v:find("/nerdfonts/symbols.ttf") and not FontList:isHidden(v) then
                 local ok, err = pcall(cre.registerFont, v)
                 if not ok then
                     logger.err("failed to register crengine font:", err)
@@ -1536,6 +1536,11 @@ function CreDocument:invalidateCacheFile()
     self._document:invalidateCacheFile()
 end
 
+--- Completes the cache file without closing the document, in max_ms at most.
+function CreDocument:updateCacheFile(max_ms)
+    return self._document:updateCacheFile(max_ms)
+end
+
 function CreDocument:getCacheFilePath()
     return self._document:getCacheFilePath()
 end
@@ -1950,6 +1955,7 @@ function CreDocument:setupCallCache()
             elseif name == "getPrevVisibleChar" then no_wrap = true
             elseif name == "getNextVisibleChar" then no_wrap = true
             elseif name == "getCacheFilePath" then no_wrap = true
+            elseif name == "updateCacheFile" then no_wrap = true
             elseif name == "getStatistics" then no_wrap = true
             elseif name == "getNormalizedXPointer" then no_wrap = true
             elseif name == "getNextPage" then no_wrap = true

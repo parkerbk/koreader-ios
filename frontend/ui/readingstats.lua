@@ -5,6 +5,7 @@ platform/ios/ReadingStats.swift).
 --]]
 
 local DataStorage = require("datastorage")
+local LocalDay = require("localday")
 local getStreaks = require("readingstreak").getStreaks
 local NativeScreen = require("ui/widget/nativescreen")
 local UIManager = require("ui/uimanager")
@@ -41,22 +42,38 @@ local function dayString(time)
     return os.date("%Y-%m-%d", time)
 end
 
+--- An SQL expression for the local day of what's in the database, or nil if it's empty.
+local function getDaySQL(conn)
+    local first, last = conn:rowexec("SELECT min(start_time), max(start_time) FROM page_stat_data;")
+    return first and LocalDay.toSQL("start_time", tonumber(first), tonumber(last))
+end
+
+--- Seconds read by day.
 local function getDays()
     local mtime = lfs.attributes(DB_PATH, "modification")
     if ReadingStats.days and ReadingStats.days_mtime == mtime then return ReadingStats.days end
     local days = withDB(function(conn)
         local result = {}
-        local rows, count = conn:exec([[
-            SELECT strftime('%Y-%m-%d', start_time, 'unixepoch', 'localtime') AS day,
-                   sum(duration), count(DISTINCT id_book || ':' || page)
-            FROM page_stat_data GROUP BY day;]])
+        local day = getDaySQL(conn)
+        if not day then return result end
+        local rows, count = conn:exec(string.format(
+            "SELECT %s AS day, sum(duration) FROM page_stat_data GROUP BY day;", day))
         for i = 1, count or 0 do
-            result[rows[1][i]] = { seconds = tonumber(rows[2][i]), pages = tonumber(rows[3][i]) }
+            result[LocalDay.toString(tonumber(rows[1][i]))] = { seconds = tonumber(rows[2][i]) }
         end
         return result
     end) or {}
     ReadingStats.days, ReadingStats.days_mtime = days, mtime
     return days
+end
+
+--- Pages read, where one read again on another day counts again.
+local function getPageCount()
+    return withDB(function(conn)
+        local day = getDaySQL(conn)
+        return day and tonumber((conn:rowexec(string.format(
+            "SELECT count(*) FROM (SELECT DISTINCT %s, id_book, page FROM page_stat_data);", day))))
+    end) or 0
 end
 
 function ReadingStats.getGoal()
@@ -134,10 +151,9 @@ function ReadingStats:show(ui)
     local today = dayString()
     local days = getDays()
     local current, best = getStreaks(days, today)
-    local list, seconds, pages = {}, 0, 0
+    local list, seconds, pages = {}, 0, getPageCount()
     for day, value in pairs(days) do
         seconds = seconds + value.seconds
-        pages = pages + value.pages
         table.insert(list, { day = day, seconds = value.seconds })
     end
     local covers = {}

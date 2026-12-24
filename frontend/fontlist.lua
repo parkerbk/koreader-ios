@@ -242,6 +242,17 @@ function FontList:getFontList()
     return self.fontlist
 end
 
+--- Whether a file only has iOS's fonts for its own interface, which are named
+-- with a dot and not offered for books.
+function FontList:isHidden(path)
+    local faces = self.fontinfo[path]
+    if not faces or os.getenv("KO_IOS") ~= "1" then return false end
+    for _, face in ipairs(faces) do
+        if face.name:sub(1, 1) ~= "." then return false end
+    end
+    return true
+end
+
 function FontList:dumpFontList()
     local serpent = require("ffi/serpent")
 

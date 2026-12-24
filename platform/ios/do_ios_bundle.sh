@@ -116,9 +116,8 @@ rsync -aL \
     --exclude 'plugins/timesync.koplugin' \
     "${STAGING_KOREADER}/" "${APP_BUNDLE}/app/"
 
-# 2.5) Precompile every .lua to LuaJIT bytecode (no-op if there's no
-# host luajit available — only a perf optimisation).
-"${PLATFORM_DIR}/precompile-lua.sh" "${APP_BUNDLE}/app" || true
+# 2.5) Precompile every .lua to LuaJIT bytecode.
+"${PLATFORM_DIR}/precompile-lua.sh" "${APP_BUNDLE}/app"
 
 # 2.6) First-run seeds, copied into Documents/plugins by ios_loader.m (see
 # embed-bundle-payload.sh). After precompile so they stay plain source.

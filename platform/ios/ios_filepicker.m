@@ -273,27 +273,45 @@ void ko_ios_fit_root_view(void) {
 
 /* The folders holding the fonts iOS comes with, joined with semicolons. Their
  * location varies, so ask where each font's file is. */
-void ko_ios_get_font_dirs(char *out, size_t cap) {
-    void (^collect)(void) = ^{
-        NSMutableSet<NSString *> *dirs = [NSMutableSet set];
-        for (NSString *family in UIFont.familyNames) {
-            for (NSString *name in [UIFont fontNamesForFamilyName:family]) {
-                CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)name, 12, NULL);
-                NSURL *url = (__bridge_transfer NSURL *)CTFontCopyAttribute(font, kCTFontURLAttribute);
-                CFRelease(font);
-                if (url && ![url.path containsString:@"/PrivateFrameworks/"]
-                    && [NSFileManager.defaultManager isReadableFileAtPath:url.path]) {
-                    [dirs addObject:url.path.stringByDeletingLastPathComponent];
-                }
+static NSArray<NSString *> *find_font_dirs(void) {
+    NSMutableSet<NSString *> *dirs = [NSMutableSet set];
+    for (NSString *family in UIFont.familyNames) {
+        for (NSString *name in [UIFont fontNamesForFamilyName:family]) {
+            CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)name, 12, NULL);
+            NSURL *url = (__bridge_transfer NSURL *)CTFontCopyAttribute(font, kCTFontURLAttribute);
+            CFRelease(font);
+            if (url && ![url.path containsString:@"/PrivateFrameworks/"]
+                && [NSFileManager.defaultManager isReadableFileAtPath:url.path]) {
+                [dirs addObject:url.path.stringByDeletingLastPathComponent];
             }
         }
-        strlcpy(out, [dirs.allObjects componentsJoinedByString:@";"].UTF8String, cap);
-    };
-    if ([NSThread isMainThread]) {
-        collect();
-    } else {
-        dispatch_sync(dispatch_get_main_queue(), collect);
     }
+    return [dirs.allObjects sortedArrayUsingSelector:@selector(compare:)];
+}
+
+/* Asking every font where it is takes a while, and the answer only changes with
+ * the system: launches use what the last one found, and look again later. */
+void ko_ios_get_font_dirs(char *out, size_t cap) {
+    static NSString *const dirsKey = @"KOFontDirs", *const systemKey = @"KOFontDirsSystem";
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSString *system = NSProcessInfo.processInfo.operatingSystemVersionString;
+    NSArray<NSString *> *dirs = [defaults stringArrayForKey:dirsKey];
+    BOOL usable = dirs.count > 0 && [[defaults stringForKey:systemKey] isEqualToString:system];
+    for (NSString *dir in dirs) {
+        usable = usable && [NSFileManager.defaultManager fileExistsAtPath:dir];
+    }
+    void (^save)(NSArray<NSString *> *) = ^(NSArray<NSString *> *found) {
+        [defaults setObject:found forKey:dirsKey];
+        [defaults setObject:system forKey:systemKey];
+    };
+    if (usable) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC),
+                       dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ save(find_font_dirs()); });
+    } else {
+        dirs = find_font_dirs();
+        save(dirs);
+    }
+    strlcpy(out, [dirs componentsJoinedByString:@";"].UTF8String, cap);
 }
 
 bool ko_ios_is_phone(void) {

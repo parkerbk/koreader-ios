@@ -541,6 +541,7 @@ function Device:init()
                 G_reader_settings:flush()
                 IOSLog.log("flushed")
                 IOSLog.collect("after flush")
+                if isIOS then UIManager:broadcastEvent(Event:new("AppBackground")) end
             elseif isIOS and (ev.code == SDL.SDL.SDL_EVENT_WILL_ENTER_FOREGROUND
                     or ev.code == SDL.SDL.SDL_EVENT_LOW_MEMORY) then
                 require("device/sdl/ioslog").log("lifecycle: %s, %d KB",

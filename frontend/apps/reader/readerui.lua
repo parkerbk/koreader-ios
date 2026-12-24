@@ -715,10 +715,13 @@ function ReaderUI:extendProvider(file, provider, is_provider_forced)
 end
 
 function ReaderUI:showReaderCoroutine(file, provider, seamless)
+    -- With native menus, books that were open before come up at once: showing
+    -- this would only flash it.
+    local is_quick = Device:hasNativeMenu() and DocSettings:hasSidecarFile(file)
     UIManager:show(InfoMessage:new{
         text = T(_("Opening file '%1'."), BD.filepath(filemanagerutil.abbreviate(file))),
         timeout = 0.0,
-        invisible = seamless,
+        invisible = seamless or is_quick,
     })
     -- doShowReader might block for a long time, so force repaint here
     UIManager:forceRePaint()
