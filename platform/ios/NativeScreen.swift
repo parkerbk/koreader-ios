@@ -194,16 +194,24 @@ private final class SheetScreenHost: NativeScreenHost, UIAdaptivePresentationCon
 
 /// Touches SwiftUI doesn't use would travel up to SDL's view, which would take
 /// them as taps on what's under the cover: this stops them.
-final class TouchSinkView: UIView {
+class TouchSinkView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
 }
 
+/// SDL's view keeps the key presses that reach it, and text fields only get
+/// what a hardware keyboard types if nothing on the way up keeps it. So the
+/// way up from a cover goes around SDL's view, until it's hidden: focus can
+/// stay in it, and the keys that turn pages are SDL's.
+private final class CoverRootView: TouchSinkView {
+    override var next: UIResponder? { isHidden ? super.next : window }
+}
+
 private final class CoverScreenHost: NativeScreenHost {
     private var controller: UIHostingController<AnyView>?
-    private var container: TouchSinkView?
+    private var container: CoverRootView?
     private var dark = false
 
     override func setDark(_ dark: Bool) {
@@ -223,6 +231,8 @@ private final class CoverScreenHost: NativeScreenHost {
             view.superview?.bringSubviewToFront(view)
             view.isHidden = false
         } else {
+            // A search field would keep getting what's typed.
+            container?.endEditing(true)
             container?.isHidden = true
         }
         container?.accessibilityViewIsModal = visible
@@ -231,7 +241,7 @@ private final class CoverScreenHost: NativeScreenHost {
     private func install() -> UIView? {
         if let container, container.superview != nil { return container }
         guard let root = ko_ios_main_window()?.rootViewController else { return nil }
-        let sink = TouchSinkView(frame: root.view.bounds)
+        let sink = CoverRootView(frame: root.view.bounds)
         sink.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         sink.isHidden = true
         let host = UIHostingController(rootView: screen.makeView())

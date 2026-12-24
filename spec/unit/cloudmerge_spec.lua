@@ -73,6 +73,22 @@ describe("CloudMerge", function()
         assert.are.equal(1, #merged)
     end)
 
+    it("should start a book over everywhere", function()
+        local other = {
+            position = { time = 50, percent = 0.6, at = "/body/p[9]" }, status = "complete", status_time = 50,
+            annotations = { { datetime = "2026-01-01 10:00:00", page = "/body/p[3]" } },
+            deleted = { ["x|y"] = "2025-01-01 10:00:00" },
+        }
+        local state = CloudMerge.startOver({ other }, 100, "2026-02-01 10:00:00")
+        assert.are.equal(state, CloudMerge.newestPosition({ other, state }))
+        assert.are.equal(state, CloudMerge.newestStatus({ other, state }))
+        assert.are.equal(0, state.position.percent)
+        assert.are.equal("2025-01-01 10:00:00", state.deleted["x|y"])
+        local merged = CloudMerge.annotations({}, state.deleted, { other })
+        assert.are.equal(0, #merged)
+        merged = CloudMerge.annotations(other.annotations, other.deleted, { state })
+        assert.are.equal(0, #merged)
+    end)
     it("should not mix pages with xpointers", function()
         local merged = CloudMerge.annotations({ mark("1", "/a") }, {}, { { annotations = { mark("2", 5) } } })
         assert.are.equal(1, #merged)

@@ -77,6 +77,28 @@ local function sameText(a, b)
     return a.drawer and b.drawer and samePlace(a.pos0, b.pos0) and samePlace(a.pos1, b.pos1)
 end
 
+--- What to write to start a book over: the newest position is its beginning,
+-- it has no status or rating, and every highlight there is counts as deleted.
+function CloudMerge.startOver(states, now, now_string)
+    local deleted = {}
+    for _, state in ipairs(states) do
+        for key, time in pairs(state.deleted or {}) do
+            if not deleted[key] or time > deleted[key] then deleted[key] = time end
+        end
+    end
+    for _, state in ipairs(states) do
+        for _, annotation in ipairs(state.annotations or {}) do
+            deleted[CloudMerge.key(annotation)] = now_string
+        end
+    end
+    return {
+        -- A page number fits any book here: where it isn't one, the percentage counts.
+        position = { time = now, percent = 0, at = 1 },
+        status = false, rating = false, status_time = now,
+        annotations = {}, deleted = deleted,
+    }
+end
+
 --- What this device has deleted: annotations it had when it last wrote its
 -- state, and doesn't have now. Markers it wrote before are kept.
 function CloudMerge.findDeleted(before, now, now_string)

@@ -176,8 +176,9 @@ function ReaderCloudSync:mergeStatus()
     local newest = CloudMerge.newestStatus(self.is_fresh and CloudSync:getAll(self.id) or CloudSync:getOthers(self.id))
     if not newest or not self.is_fresh and newest.status_time <= (own and own.status_time or 0) then return end
     local summary = self.ui.doc_settings:readSetting("summary") or {}
-    summary.status = newest.status or summary.status
-    summary.rating = newest.rating or summary.rating
+    -- Neither is left out by accident: without them it was marked as unread, or its rating removed.
+    summary.status = newest.status or "reading"
+    summary.rating = newest.rating
     self.ui.doc_settings:saveSetting("summary", summary)
 end
 

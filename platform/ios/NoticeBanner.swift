@@ -103,7 +103,8 @@ private struct NoticeView: View {
 private struct NoticeBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            content.glassEffect(.regular, in: .rect(cornerRadius: 24))
+            // Tinted, or the page's words show through the notice's.
+            content.glassEffect(.regular.tint(Color(.systemBackground).opacity(0.75)), in: .rect(cornerRadius: 24))
         } else {
             content.background(.regularMaterial, in: .rect(cornerRadius: 24))
                 .shadow(color: .black.opacity(0.15), radius: 10, y: 3)

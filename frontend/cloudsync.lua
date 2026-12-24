@@ -278,6 +278,13 @@ function CloudSync:noteStatus(id, status, rating)
     end
 end
 
+--- A book was reset. Without this, it would take everything back from here.
+function CloudSync:noteReset(id)
+    if self:positionsOn() and isId(id) then
+        self:writeOwn(id, CloudMerge.startOver(self:getAll(id), os.time(), os.date("%Y-%m-%d %H:%M:%S")))
+    end
+end
+
 --- Writes what a book's settings say, for one read before sync was turned on.
 function CloudSync:seed(id, path, opened)
     if not self:positionsOn() or not isId(id) then return end

@@ -312,6 +312,19 @@ As built:
   as "Settings and Tools", are in the More menu.
 - Still KOReader's own: book details and the end-of-book dialog.
 
+As built (book details, 2026-12-24):
+
+- Edit Details (`EditDetails.swift`) changes the cover, title, authors, series,
+  genres and description. It writes KOReader's own `custom_metadata.lua` and
+  `cover.jpg`, only what differs from the book (`frontend/bookdetails.lua`), so
+  a cleared field goes back to the book's own. These don't sync yet.
+- Reset asks natively and tells iCloud (`CloudMerge.startOver`): a book without
+  settings takes its state from there, and would undo the reset.
+- What's left of the file browser's buttons is in the card's File menu.
+- A cover's responder chain goes around SDL's view while it's visible. SDL
+  keeps the key presses it gets, and a hardware keyboard couldn't type in the
+  library's search.
+
 ## Phase 5: appearance (added 2026-12-24)
 
 One native "Aa" sheet for how the page looks, in place of opening KOReader's

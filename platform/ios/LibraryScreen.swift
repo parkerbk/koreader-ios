@@ -76,6 +76,13 @@ struct LibraryDetail: Decodable, Equatable {
     var highlights: Int?
     var notes: Int?
     var collections: [String]?
+    /// The details as text, by KOReader's names for them.
+    var edit: [String: String]?
+    var edited: Bool?
+    var custom_cover: Bool?
+    var can_reset: Bool?
+    /// Its place and highlights are kept in iCloud.
+    var synced: Bool?
 }
 
 /// A list that leaves out what it can't decode, so one odd book doesn't hide
@@ -452,6 +459,7 @@ struct LibraryView: View {
     @State private var section: LibrarySection = .home
     @State private var shown: LibraryBook?
     @State private var toDelete: LibraryBook?
+    @State private var toEdit: LibraryBook?
     @State private var importing = false
     @State private var importError: String?
     @State private var naming: NewCollection?
@@ -467,6 +475,7 @@ struct LibraryView: View {
         .environment(\.libraryActions, LibraryActions(
             show: { shown = $0 },
             delete: { toDelete = $0 },
+            edit: { toEdit = $0 },
             add: { importing = true },
             newCollection: { newName = ""; naming = NewCollection(book: $0) }
         ))
@@ -477,6 +486,7 @@ struct LibraryView: View {
                 .environment(\.libraryActions, LibraryActions(
                     show: { shown = $0 }, delete: { _ in }, add: {}, newCollection: { _ in }))
         }
+        .sheet(item: $toEdit) { EditDetailsView(book: $0).environment(model) }
         .confirmationDialog(
             "Delete “\(toDelete?.title ?? "")”?", isPresented: .init(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
             titleVisibility: .visible, presenting: toDelete
@@ -624,6 +634,7 @@ private struct ShelfDestination: View {
 struct LibraryActions {
     var show: (LibraryBook) -> Void = { _ in }
     var delete: (LibraryBook) -> Void = { _ in }
+    var edit: (LibraryBook) -> Void = { _ in }
     var add: () -> Void = {}
     var newCollection: (LibraryBook?) -> Void = { _ in }
 }
@@ -645,7 +656,8 @@ private struct BookMenu: View {
             StatusButtons(book: book)
             CollectionMenu(book: book)
             Divider()
-            Button("More Actions", systemImage: "ellipsis.circle") { model.send("more", ["path": book.path]) }
+            Button("Edit Details…", systemImage: "pencil") { actions.edit(book) }
+            ShareLink("Share…", item: URL(fileURLWithPath: book.path))
         } else {
             Button("Download", systemImage: "icloud.and.arrow.down") { model.send("download", ["path": book.path]) }
         }
@@ -1209,6 +1221,7 @@ private struct BooksView: View {
             Label("View Options", systemImage: filter == .all
                 ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
         }
+        .accessibilityValue(filter == .all ? "" : filter.title)
     }
 }
 
@@ -1246,12 +1259,12 @@ private struct StackCell: View {
             }
             .frame(width: width, height: width * 1.5, alignment: .bottomLeading)
             Text(shelf.title).font(.caption.weight(.medium)).lineLimit(2)
-            Text("\(shelf.books.count) books").font(.caption).foregroundStyle(.secondary)
+            Text("^[\(shelf.books.count) book](inflect: true)").font(.caption).foregroundStyle(.secondary)
         }
         .frame(width: width, alignment: .leading)
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(shelf.title), \(shelf.books.count) books")
+        .accessibilityLabel(Text("\(shelf.title), ^[\(shelf.books.count) book](inflect: true)"))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -1352,7 +1365,9 @@ private struct BookCard: View {
     @Environment(\.dismiss) private var dismiss
     @State private var expanded = false
     @State private var deleting = false
+    @State private var resetting = false
     @State private var naming = false
+    @State private var editing = false
     @State private var newName = ""
 
     private var detail: LibraryDetail? { model.detail?.path == path ? model.detail : nil }
@@ -1388,10 +1403,20 @@ private struct BookCard: View {
         .presentationBackground(Color(.systemBackground))
         .onAppear { model.send("describe", ["path": path]) }
         .onChange(of: model.byPath[path] == nil) { _, gone in if gone { dismiss() } }
+        .sheet(isPresented: $editing) {
+            if let book = model.byPath[path] { EditDetailsView(book: book).environment(model) }
+        }
         .confirmationDialog("Delete this book?", isPresented: $deleting, titleVisibility: .visible) {
             if let book = model.byPath[path] { DeleteButtons(book: book).environment(model) }
         } message: {
             if let book = model.byPath[path] { Text(deleteMessage(book)) }
+        }
+        .confirmationDialog("Reset this book?", isPresented: $resetting, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) { model.send("reset", ["path": path]) }
+        } message: {
+            Text(detail?.synced == true
+                ? "It starts from the beginning. Its highlights, notes, rating and appearance are erased, here and on your other devices. This can’t be undone."
+                : "It starts from the beginning. Its highlights, notes, rating and appearance are erased. This can’t be undone.")
         }
         .alert("New Collection", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -1481,6 +1506,12 @@ private struct BookCard: View {
         }
     }
 
+    /// For what KOReader asks about in a dialog of its own.
+    private func leave(_ event: String) {
+        dismiss()
+        model.send(event, ["path": path])
+    }
+
     private func menu(_ book: LibraryBook) -> some View {
         Menu("More", systemImage: "ellipsis") {
             if book.isHere {
@@ -1493,9 +1524,14 @@ private struct BookCard: View {
                     }
                 }
                 Divider()
-                Button("More Actions", systemImage: "ellipsis.circle") {
-                    dismiss()
-                    model.send("more", ["path": path])
+                Button("Edit Details…", systemImage: "pencil") { editing = true }
+                ShareLink("Share…", item: URL(fileURLWithPath: path))
+                Menu("File", systemImage: "doc") {
+                    Button("Rename…", systemImage: "character.cursor.ibeam") { leave("rename") }
+                    Button("Open With…", systemImage: "arrow.up.forward.app") { leave("open_with") }
+                    if detail?.can_reset == true {
+                        Button("Reset…", systemImage: "arrow.counterclockwise") { resetting = true }
+                    }
                 }
             } else {
                 Button("Download", systemImage: "icloud.and.arrow.down") { model.send("download", ["path": path]) }

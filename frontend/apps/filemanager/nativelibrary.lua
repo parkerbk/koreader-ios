@@ -10,13 +10,16 @@ Books are read once and kept between visits; coming back from a book only
 rereads that book, then looks for files that came or went.
 --]]
 
+local BookDetails = require("bookdetails")
 local BookInfo = require("apps/filemanager/filemanagerbookinfo")
 local BookList = require("ui/widget/booklist")
 local CloudMerge = require("cloudmerge")
 local CloudSync = require("cloudsync")
 local DataStorage = require("datastorage")
 local Device = require("device")
+local DocSettings = require("docsettings")
 local DocumentRegistry = require("document/documentregistry")
+local Event = require("ui/event")
 local NativeBridge = require("ui/nativebridge")
 local NativeScreen = require("ui/widget/nativescreen")
 local ReadCollection = require("readcollection")
@@ -264,7 +267,10 @@ local covers_dir = DataStorage:getDataDir() .. "/cache/library"
 local function coverPath(path, file)
     -- By name, not by folder: the app's folder moves when the app is updated.
     local name = path:match("([^/]+)$")
-    return string.format("%s/%s.jpg", covers_dir, md5(name .. file.size .. "-" .. file.mtime))
+    -- One the user chose makes for a new name, or the old picture would stay on screen.
+    local custom = DocSettings:findCustomCoverFile(path)
+    local version = custom and string.format("-%s-%s", lfs.attributes(custom, "size"), lfs.attributes(custom, "modification")) or ""
+    return string.format("%s/%s.jpg", covers_dir, md5(name .. file.size .. "-" .. file.mtime .. version))
 end
 
 --- What the library shows of a book.
@@ -451,7 +457,7 @@ end
 
 local function saveCover(path, file)
     local info = NativeLibrary.getBookInfoManager():getBookInfo(path, true)
-    local custom = require("docsettings"):findCustomCoverFile(path)
+    local custom = DocSettings:findCustomCoverFile(path)
     local cover_bb = info and info.cover_bb
     if custom then
         local custom_bb = require("ui/renderimage"):renderImageFile(custom)
@@ -465,6 +471,37 @@ local function saveCover(path, file)
     local ok = cover_bb:writeToFile(coverPath(path, file), "jpg", 85)
     cover_bb:free()
     return ok
+end
+
+--- What the book itself says, without the user's changes.
+function NativeLibrary:getOriginalProps(path)
+    local custom_file = DocSettings:findCustomMetadataFile(path)
+    local info
+    if custom_file then -- the database has the changes in it
+        info = DocSettings.openSettingsFile(custom_file):readSetting("doc_props")
+    else
+        local manager = self.getBookInfoManager()
+        info = manager and manager:getBookInfo(path)
+    end
+    local props = {}
+    for _, key in ipairs(BookInfo.props) do props[key] = info and info[key] or nil end
+    props.pages = info and tonumber(info.pages) or nil
+    return props
+end
+
+--- Reads one book's details and cover anew.
+function NativeLibrary:readAgain(path)
+    UIManager:broadcastEvent(Event:new("InvalidateMetadataCache", path))
+    local manager = self.getBookInfoManager()
+    if manager then
+        local ok, err = pcall(function()
+            manager:extractBookInfo(path, COVER_SPECS)
+            saveCover(path, NativeLibrary.files[path])
+        end)
+        if not ok then logger.warn("nativelibrary: can't read", path, err) end
+        if not self.scanning then manager:restoreCreCache() end
+    end
+    self:bookChanged(path)
 end
 
 function NativeLibrary:startScan()
@@ -668,7 +705,7 @@ function NativeLibrary:onBookMetadataChanged()
     for path, file in pairs(NativeLibrary.files) do
         file.scanned = nil
         NativeLibrary.books[path] = nil
-        if require("docsettings"):findCustomCoverFile(path) then
+        if DocSettings:findCustomCoverFile(path) then
             os.remove(coverPath(path, file))
         end
     end
@@ -730,8 +767,19 @@ function events:describe(values)
     for name in pairs(ReadCollection:getCollectionsWithFile(path)) do
         table.insert(names, name)
     end
+    local original = self:getOriginalProps(path)
+    local edit, custom = {}, {}
+    for _, key in ipairs(BookDetails.KEYS) do
+        edit[key] = BookDetails.plain(key, props[key])
+        custom[key] = edit[key] ~= BookDetails.plain(key, original[key]) or nil
+    end
     self.detail = {
         path = path,
+        edit = edit,
+        edited = next(custom) and true or nil,
+        custom_cover = DocSettings:findCustomCoverFile(path) and true or nil,
+        can_reset = BookList.hasBookBeenOpened(path) and true or nil,
+        synced = CloudSync:positionsOn() and true or nil,
         description = props.description and clean(util.htmlToPlainTextIfHtml(props.description)) or nil,
         language = clean(props.language),
         size = lfs.attributes(path, "size"),
@@ -829,8 +877,66 @@ function events:reload()
     self:refresh()
 end
 
-function events:more(values)
-    self.ui.file_chooser:showFileDialog({ path = values.path, is_file = true })
+--- Values are the form's texts; `cover` is an image to copy, or "" for the book's own.
+function events:set_details(values)
+    local path = values.path
+    local file = NativeLibrary.files[path]
+    if not file then return end
+    if values.edit then
+        local settings_file = DocSettings:findCustomMetadataFile(path)
+        local manager = self.getBookInfoManager()
+        if not settings_file and not (manager and manager:getBookInfo(path)) then
+            self:readAgain(path) -- to know what's been changed
+        end
+        local settings = DocSettings.openSettingsFile(settings_file)
+        local original = self:getOriginalProps(path)
+        local custom = BookDetails.getCustom(original, values.edit)
+        custom.language = (settings:readSetting("custom_props") or {}).language -- not in the form
+        if next(custom) then
+            settings:saveSetting("doc_props", original)
+            settings:saveSetting("custom_props", custom)
+            settings:flushCustomMetadata(path)
+        elseif settings_file then
+            os.remove(settings_file)
+            DocSettings.removeSidecarDir(util.splitFilePathName(settings_file))
+        end
+    end
+    if values.cover then
+        os.remove(coverPath(path, file))
+        local old = DocSettings:findCustomCoverFile(path)
+        if old then
+            os.remove(old)
+            DocSettings.removeSidecarDir(util.splitFilePathName(old))
+        end
+        if values.cover ~= "" then
+            DocSettings:flushCustomCover(path, values.cover)
+            os.remove(values.cover)
+        end
+    end
+    self:readAgain(path)
+    events.describe(self, values)
+end
+
+function events:rename(values)
+    self.ui:showRenameFileDialog(values.path, true)
+end
+
+function events:open_with(values)
+    self.ui:showOpenWithDialog(values.path)
+end
+
+--- Starts a book over. Its edited details and cover stay: they can be undone
+-- where they're edited. The library has already asked.
+function events:reset(values)
+    local path = values.path
+    local file = NativeLibrary.files[path]
+    if not file then return end
+    DocSettings:open(path):purge(nil, { doc_settings = true })
+    BookList.setBookInfoCacheProperty(path, "been_opened", false)
+    require("readhistory"):fileSettingsPurged(path)
+    CloudSync:noteReset(file.id)
+    self:bookChanged(path)
+    events.describe(self, values)
 end
 
 function events:file_browser()

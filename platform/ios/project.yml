@@ -91,6 +91,7 @@ targets:
         type: file
       - path: platform/ios/BackupScreen.swift
       - path: platform/ios/BookAssistant.swift
+      - path: platform/ios/EditDetails.swift
       - path: platform/ios/BookStatusSheet.swift
         type: file
       - path: platform/ios/CloudStore.swift
