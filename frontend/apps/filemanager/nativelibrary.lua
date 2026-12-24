@@ -12,6 +12,8 @@ rereads that book, then looks for files that came or went.
 
 local BookInfo = require("apps/filemanager/filemanagerbookinfo")
 local BookList = require("ui/widget/booklist")
+local CloudMerge = require("cloudmerge")
+local CloudSync = require("cloudsync")
 local DataStorage = require("datastorage")
 local Device = require("device")
 local DocumentRegistry = require("document/documentregistry")
@@ -38,6 +40,8 @@ local DATA_FOLDERS = {
     plugins = true, screenshots = true, scripts = true, settings = true, styletweaks = true,
 }
 
+local events = {} -- what the user did, below
+
 local NativeLibrary = NativeScreen:extend{
     name = "nativelibrary",
     screen = "library",
@@ -52,6 +56,13 @@ local NativeLibrary = NativeScreen:extend{
 local function clean(text)
     if text == nil or text == "" then return end
     return util.fixUtf8(tostring(text), "�")
+end
+
+--- Metadata is whatever the book says: JSON has no infinity or NaN, and one
+-- would take the whole library's snapshot down with it.
+local function number(value, max)
+    value = tonumber(value)
+    if value and value == value and value >= 0 and value <= max then return value end
 end
 
 local function splitLines(text)
@@ -137,6 +148,23 @@ function NativeLibrary.genMenuItem(file_manager)
     }
 end
 
+--- Where added and downloaded books go: never next to KOReader's own files,
+-- some of which it runs.
+function NativeLibrary.getBooksDir()
+    local home = ffiUtil.realpath(filemanagerutil.getHomeFolder())
+    return home .. "/Books"
+end
+
+local function getFormats()
+    local formats = {}
+    for extension in pairs(DocumentRegistry:getExtensions()) do
+        if not DocumentRegistry:isImageFile("a." .. extension) then
+            table.insert(formats, extension)
+        end
+    end
+    return formats
+end
+
 -- Finding books
 
 local function getRoots()
@@ -176,20 +204,42 @@ end
 
 --- When each book first showed up: iOS's file dates change with every copy,
 -- and when a book is opened.
+-- Their ids for iCloud are kept with them.
+local function openStore()
+    return require("luasettings"):open(DataStorage:getSettingsDir() .. "/library.lua")
+end
+
+local function storeKey(path, file)
+    return path:match("([^/]+)$") .. ":" .. file.size
+end
+
 local function setAddedTimes(found)
-    local store = require("luasettings"):open(DataStorage:getSettingsDir() .. "/library.lua")
-    local known = store:readSetting("added", {})
-    local added, changed = {}, false
+    local store = openStore()
+    local known, known_ids = store:readSetting("added", {}), store:readSetting("ids", {})
+    local added, ids, changed = {}, {}, false
     for path, file in pairs(found) do
-        local key = path:match("([^/]+)$") .. ":" .. file.size
+        local key = storeKey(path, file)
         if not known[key] then changed = true end
         file.added = known[key] or file.added
+        file.id = known_ids[key]
         added[key] = file.added
+        ids[key] = file.id
     end
     if changed then
         store:saveSetting("added", added)
+        store:saveSetting("ids", ids)
         store:flush()
     end
+end
+
+local function saveIds()
+    local store = openStore()
+    local ids = {}
+    for path, file in pairs(NativeLibrary.files) do
+        ids[storeKey(path, file)] = file.id
+    end
+    store:saveSetting("ids", ids)
+    store:flush()
 end
 
 local function getOpenedTimes()
@@ -225,18 +275,38 @@ function NativeLibrary:describe(path, file, opened)
     local folder = path:match("^(.*)/[^/]+$")
     local home = ffiUtil.realpath(filemanagerutil.getHomeFolder())
     local cover = coverPath(path, file)
+    local percent, status = number(state.percent_finished, 1), getStatus(state)
+    -- Read further on another device since.
+    local device
+    if file.id and CloudSync:positionsOn() then
+        local others = CloudSync:getOthers(file.id)
+        local own = CloudSync:getOwn(file.id)
+        local newest = CloudMerge.newestPosition(others)
+        local own_time = own and own.position and own.position.time or opened or 0
+        if newest and newest.position.time > own_time then
+            percent, device, opened = newest.position.percent, newest.name, newest.position.time
+            if status == "new" then status = "reading" end
+        end
+        local newest_status = CloudMerge.newestStatus(others)
+        if newest_status and newest_status.status and newest_status.status_time > (own and own.status_time or 0) then
+            status = newest_status.status
+        end
+    end
     return {
         path = path,
+        id = file.id,
+        device = clean(device),
+        cloud = CloudSync:getPlace(file.id),
         title = clean(props.display_title),
         authors = splitLines(props.authors),
         series = clean(props.series),
-        series_index = tonumber(props.series_index),
+        series_index = number(props.series_index, 1e6),
         genres = splitLines(props.keywords),
-        folder = folder ~= home and clean(folder:match("([^/]+)$")) or nil,
-        status = getStatus(state),
-        percent = state.percent_finished,
-        rating = state.rating and state.rating > 0 and state.rating or nil,
-        pages = state.pages or props.pages,
+        folder = folder ~= home and folder ~= self.getBooksDir() and clean(folder:match("([^/]+)$")) or nil,
+        status = status,
+        percent = percent,
+        rating = state.rating and state.rating > 0 and number(state.rating, 5) or nil,
+        pages = number(state.pages or props.pages, 1e6),
         notes = state.has_annotations and true or nil,
         added = file.added,
         opened = opened,
@@ -256,9 +326,15 @@ function NativeLibrary:refresh()
         local old = NativeLibrary.files[path]
         local book = NativeLibrary.books[path]
         local state = BookList.getBookInfo(path)
-        if not book or not old or old.mtime ~= file.mtime or book.opened ~= opened[path]
-                or book.percent ~= state.percent_finished
-                or book.status ~= getStatus(state) then
+        if old and old.mtime == file.mtime then -- the store has ids only after a scan
+            file.scanned = old.scanned
+            file.seeded = old.seeded
+            file.id = file.id or old.id
+        end
+        -- What it was described from, to tell whether it has to be again.
+        file.from = string.format("%s %s %s %s", opened[path], state.percent_finished, getStatus(state),
+            CloudSync:getPlace(file.id))
+        if not book or not old or old.mtime ~= file.mtime or old.from ~= file.from then
             book = self:describe(path, file, opened[path])
         end
         books[path] = book
@@ -269,6 +345,62 @@ function NativeLibrary:refresh()
     self.send_books = true
     self:update()
     self:startScan()
+    self:offerBooks()
+end
+
+--- Sends books that aren't in iCloud yet there, once they've been read.
+function NativeLibrary:offerBooks()
+    if self.scanning then return end
+    if CloudSync:positionsOn() then
+        local opened = getOpenedTimes()
+        for path, file in pairs(NativeLibrary.files) do
+            if file.id and not file.seeded then
+                file.seeded = true
+                if BookList.hasBookBeenOpened(path) then CloudSync:seed(file.id, path, opened[path]) end
+            end
+        end
+    end
+    if not CloudSync:libraryOn() then return end
+    local home = ffiUtil.realpath(filemanagerutil.getHomeFolder()) .. "/"
+    for path, book in pairs(NativeLibrary.books) do
+        local file = NativeLibrary.files[path]
+        -- Folders added from Files are synced by whoever owns them.
+        if file.id and path:sub(1, #home) == home then
+            CloudSync:offer(file.id, path, {
+                title = book.title, authors = book.authors, series = book.series, series_index = book.series_index,
+                genres = book.genres, pages = book.pages, size = file.size, added = file.added,
+            }, book.cover)
+        end
+    end
+end
+
+--- Books in iCloud that aren't here, as the library shows them.
+function NativeLibrary:getElsewhere()
+    local local_ids = {}
+    for _, file in pairs(NativeLibrary.files) do
+        if file.id then local_ids[file.id] = true end
+    end
+    local books = {}
+    for _, item in ipairs(CloudSync:getElsewhere(local_ids)) do
+        local states = CloudSync:getAll(item.id)
+        local position, status = CloudMerge.newestPosition(states), CloudMerge.newestStatus(states)
+        local book = item.book
+        table.insert(books, {
+            path = "cloud:" .. item.id,
+            title = clean(book.title) or clean(item.file),
+            authors = book.authors, series = book.series, series_index = book.series_index, genres = book.genres,
+            status = status and status.status or position and "reading" or "new",
+            percent = position and position.position.percent,
+            opened = position and position.position.time,
+            rating = status and status.rating,
+            pages = book.pages,
+            added = book.added or 0,
+            format = (item.file:match("%.([^.]+)$") or ""):upper(),
+            cover = CloudSync:getCover(item.id),
+            cloud = CloudSync.moving[item.id] == "down" and "down" or "only",
+        })
+    end
+    return books
 end
 
 function NativeLibrary:refreshSoon()
@@ -331,7 +463,7 @@ function NativeLibrary:startScan()
     for path, book in pairs(NativeLibrary.books) do
         local file = NativeLibrary.files[path]
         if not file.scanned then
-            if book.cover and not self:needsReading(path, file) then
+            if book.cover and file.id and not self:needsReading(path, file) then
                 file.scanned = true
             else
                 table.insert(queue, path)
@@ -357,7 +489,8 @@ function NativeLibrary:scanNext()
     local path = self.scan_queue[self.scan_index]
     if not path then
         self:stopScan()
-        self:update()
+        saveIds()
+        self:refresh() -- other devices may know these books
         return
     end
     self.scan_index = self.scan_index + 1
@@ -369,6 +502,7 @@ function NativeLibrary:scanNext()
                 self.did_read = true
             end
             saveCover(path, file)
+            file.id = file.id or util.partialMD5(path)
         end)
         if not ok then logger.warn("nativelibrary: can't read", path, err) end
         file.scanned = true
@@ -400,6 +534,7 @@ function NativeLibrary:init()
         self:update()
     end
     self.snapshot = function() return self:makeSnapshot() end
+    self.cloud_func = function(what, values) self:onCloud(what, values) end
     self.on_event = function(event, values)
         local handler = self.events[event]
         if handler then
@@ -422,16 +557,21 @@ end
 
 function NativeLibrary:makeSnapshot()
     local result = {
-        home = ffiUtil.realpath(filemanagerutil.getHomeFolder()),
+        books_dir = NativeLibrary.getBooksDir(),
+        formats = getFormats(),
         left = self.scanning and #self.scan_queue - self.scan_index + 1 or nil,
         loading = not NativeLibrary.loaded or nil,
         detail = self.detail,
+        cloud_library = CloudSync:libraryOn() or nil,
     }
     if self.send_books then
         self.send_books = false
         self.changed = nil
         result.books = {}
         for _, book in pairs(NativeLibrary.books) do
+            table.insert(result.books, book)
+        end
+        for _, book in ipairs(self:getElsewhere()) do
             table.insert(result.books, book)
         end
         if #result.books == 0 then
@@ -468,6 +608,7 @@ end
 function NativeLibrary:onShow()
     self.send_books = NativeLibrary.loaded
     NativeScreen.onShow(self)
+    CloudSync:listen(self.cloud_func)
     -- The screen appears with what it had, and catches up a moment later.
     UIManager:nextTick(self.refresh_func)
 end
@@ -476,10 +617,37 @@ function NativeLibrary:onCloseWidget()
     self:stopScan()
     UIManager:unschedule(self.refresh_func)
     UIManager:unschedule(self.send_func)
+    CloudSync:unlisten(self.cloud_func)
     if NativeLibrary.instance == self then
         NativeLibrary.instance = nil
     end
     NativeScreen.onCloseWidget(self)
+end
+
+function NativeLibrary:onCloud(what, values)
+    if what == "changed" then
+        for _, file in pairs(NativeLibrary.files) do
+            if file.id and values.books[file.id] then file.from = nil end
+        end
+    elseif what == "downloaded" and self.open_after == values.id then
+        self.open_after = nil
+        if self.sheet_visible then
+            self:refresh()
+            events.open(self, { path = ffiUtil.realpath(values.path) or values.path })
+            return
+        end
+    elseif what == "failed" then
+        self.open_after = nil
+        UIManager:show(require("ui/widget/infomessage"):new{
+            text = values.during == "downloaded" and _("The book couldn't be downloaded from iCloud. Check your connection and try again.")
+                or _("A book couldn't be copied to iCloud. Your iCloud storage may be full."),
+        })
+    end
+    self:refreshSoon()
+end
+
+function NativeLibrary:onAppForeground()
+    self:refreshSoon()
 end
 
 function NativeLibrary:onBookMetadataChanged()
@@ -496,10 +664,25 @@ end
 
 -- What the user did
 
-local events = {}
 NativeLibrary.events = events
 
+--- Gets a book that's only in iCloud.
+function events:download(values)
+    local id = values.path:match("^cloud:(.*)$")
+    local name = id and (id:match("^file:(.*)$") or CloudSync:getCloudFile(id))
+    if name then
+        CloudSync:download(id, name, self.getBooksDir())
+        self.send_books = true
+    end
+    self:update()
+end
+
 function events:open(values)
+    if values.path:match("^cloud:") then
+        self.open_after = values.path:match("^cloud:(.*)$")
+        events.download(self, values)
+        return
+    end
     if lfs.attributes(values.path, "mode") ~= "file" then
         self:refresh()
         return
@@ -517,6 +700,11 @@ end
 --- Everything about one book that would be too much to send for all of them.
 function events:describe(values)
     local path = values.path
+    if path:match("^cloud:") then
+        self.detail = nil
+        self:update()
+        return
+    end
     local manager = self.getBookInfoManager()
     local props = BookInfo.extendProps(manager and manager:getBookInfo(path), path)
     local summary, stats
@@ -554,6 +742,8 @@ function events:set_status(values)
         filemanagerutil.saveSummary(settings, summary)
         BookList.setBookInfoCacheProperty(path, "status", values.status)
     end
+    CloudSync:noteStatus(NativeLibrary.files[path].id, values.status,
+        (BookList.getDocSettings(path):readSetting("summary") or {}).rating)
     self:bookChanged(path)
 end
 
@@ -564,6 +754,7 @@ function events:set_rating(values)
     -- Rating a book that hasn't been read doesn't start it.
     filemanagerutil.saveSummary(settings, summary)
     BookList.setBookInfoCacheProperty(values.path, "rating", values.rating)
+    CloudSync:noteStatus(NativeLibrary.files[values.path].id, summary.status, summary.rating)
     self:bookChanged(values.path)
 end
 
@@ -595,7 +786,17 @@ function events:remove_collection(values)
     self:update()
 end
 
+--- Deletes the file here. With `everywhere`, from iCloud too; without, a book
+-- that's in iCloud stays there and can be downloaded again.
 function events:delete(values)
+    local id = values.path:match("^cloud:(%x+)$") or (NativeLibrary.files[values.path] or {}).id
+    if values.everywhere and id and CloudSync:libraryOn() then
+        CloudSync:deleteEverywhere(id)
+        if values.path:match("^cloud:") then
+            self:refresh()
+            return
+        end
+    end
     -- The library has already asked.
     if self.ui:deleteFile(values.path, true) then
         NativeLibrary.books[values.path] = nil
@@ -621,6 +822,10 @@ end
 
 function events:file_browser()
     self:close()
+end
+
+function events:icloud()
+    require("ui/nativecloudsettings"):show()
 end
 
 function events:menu()

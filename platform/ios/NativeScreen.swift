@@ -59,6 +59,7 @@ enum NativeScreens {
         switch name {
         case "appearance": screen = AppearanceScreen.shared
         case "library": screen = LibraryScreen.shared
+        case "icloud": screen = CloudSettingsScreen.shared
         default: return nil
         }
         let host: NativeScreenHost

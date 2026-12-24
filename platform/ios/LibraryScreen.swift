@@ -32,7 +32,12 @@ struct LibraryBook: Decodable, Identifiable, Hashable {
     var opened: Double?
     var format: String
     var cover: String?
+    /// Another device that has read further.
+    var device: String?
+    /// cloud (here too), up, down, waiting, only (not here), or nil
+    var cloud: String?
 
+    var isHere: Bool { cloud != "only" && !path.hasPrefix("cloud:") }
     var id: String { path }
     var author: String? { authors?.joined(separator: ", ") }
     var seriesLabel: String? {
@@ -73,16 +78,32 @@ struct LibraryDetail: Decodable, Equatable {
     var collections: [String]?
 }
 
+/// A list that leaves out what it can't decode, so one odd book doesn't hide
+/// the others.
+private struct Lossy<Element: Decodable>: Decodable {
+    private struct Item: Decodable {
+        let value: Element?
+        init(from decoder: Decoder) throws { value = try? Element(from: decoder) }
+    }
+    let values: [Element]
+    init(from decoder: Decoder) throws {
+        values = try [Item](from: decoder).compactMap(\.value)
+    }
+}
+
 private struct LibrarySnapshot: Decodable {
-    var home: String?
-    var books: [LibraryBook]?
-    var changed: [LibraryBook]?
+    var books_dir: String?
+    /// File extensions KOReader opens as books.
+    var formats: [String]?
+    var books: Lossy<LibraryBook>?
+    var changed: Lossy<LibraryBook>?
     var is_empty: Bool?
     var collections: [LibraryCollection]?
     /// Books whose metadata and cover are still to be read.
     var left: Int?
     var loading: Bool?
     var detail: LibraryDetail?
+    var cloud_library: Bool?
 }
 
 // MARK: - Model
@@ -133,26 +154,30 @@ final class LibraryModel {
     /// The next unread book of each series with a finished one.
     private(set) var upNext: [LibraryBook] = []
     private(set) var detail: LibraryDetail?
-    private(set) var home: URL?
+    private(set) var booksFolder: URL?
+    private(set) var formats: Set<String> = []
     private(set) var left = 0
     private(set) var loading = true
+    private(set) var syncsBooks = false
     /// The book Lua is opening, until its first page is up.
     var opening: String?
 
     fileprivate func apply(_ next: LibrarySnapshot) {
         loading = next.loading ?? false
         left = next.left ?? 0
-        home = next.home.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        syncsBooks = next.cloud_library ?? false
+        booksFolder = next.books_dir.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if let formats = next.formats { self.formats = Set(formats.map { $0.lowercased() }) }
         if detail != next.detail { detail = next.detail }
         var changed = false
-        if let books = next.books {
+        if let books = next.books?.values {
             byPath = Dictionary(books.map { ($0.path, $0) }, uniquingKeysWith: { $1 })
             changed = true
         } else if next.is_empty == true {
             byPath = [:]
             changed = true
         }
-        for book in next.changed ?? [] where byPath[book.path] != book {
+        for book in next.changed?.values ?? [] where byPath[book.path] != book {
             byPath[book.path] = book
             changed = true
         }
@@ -223,7 +248,8 @@ final class LibraryModel {
 
     func open(_ book: LibraryBook) {
         guard opening == nil else { return }
-        opening = book.path
+        // A book in iCloud downloads first, with the library still in use.
+        if book.isHere { opening = book.path }
         send("open", ["path": book.path])
     }
 
@@ -233,13 +259,14 @@ final class LibraryModel {
 
     /// Copies picked files next to the other books.
     func add(_ urls: [URL]) async -> String? {
-        guard let home else { return nil }
+        guard let folder = booksFolder else { return nil }
+        let formats = formats
         let failed = await Task.detached { () -> [String] in
             urls.compactMap { url in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    try copyBook(url, into: home)
+                    try copyBook(url, into: folder, formats: formats)
                     return nil
                 } catch {
                     return "\(url.lastPathComponent): \(error.localizedDescription)"
@@ -251,14 +278,24 @@ final class LibraryModel {
     }
 }
 
-/// Copies a file into a folder, under a new name if another file has its own.
-func copyBook(_ source: URL, into folder: URL) throws {
+struct NotABook: LocalizedError {
+    var errorDescription: String? { "KOReader can’t read this kind of file." }
+}
+
+/// Copies a book into a folder, under a new name if another file has its own.
+/// Anything KOReader doesn't open as a book is refused.
+@discardableResult
+func copyBook(_ source: URL, into folder: URL, formats: Set<String>) throws -> URL {
     let files = FileManager.default
+    guard formats.contains(source.pathExtension.lowercased()), !source.lastPathComponent.hasPrefix(".") else {
+        throw NotABook()
+    }
+    try files.createDirectory(at: folder, withIntermediateDirectories: true)
     var target = folder.appendingPathComponent(source.lastPathComponent)
     let name = source.deletingPathExtension().lastPathComponent
     var number = 2
     while files.fileExists(atPath: target.path) {
-        if files.contentsEqual(atPath: target.path, andPath: source.path) { return }
+        if files.contentsEqual(atPath: target.path, andPath: source.path) { return target }
         target = folder.appendingPathComponent("\(name) \(number)").appendingPathExtension(source.pathExtension)
         number += 1
     }
@@ -269,6 +306,7 @@ func copyBook(_ source: URL, into folder: URL) throws {
         do { try files.copyItem(at: url, to: target) } catch { copyError = error }
     }
     if let error = coordinationError ?? copyError { throw error }
+    return target
 }
 
 @MainActor
@@ -417,9 +455,9 @@ struct LibraryView: View {
             "Delete “\(toDelete?.title ?? "")”?", isPresented: .init(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
             titleVisibility: .visible, presenting: toDelete
         ) { book in
-            Button("Delete Book", role: .destructive) { model.send("delete", ["path": book.path]) }
-        } message: { _ in
-            Text("The file, your progress and your highlights are removed from this device.")
+            DeleteButtons(book: book).environment(model)
+        } message: { book in
+            Text(deleteMessage(book))
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
@@ -576,12 +614,45 @@ private struct BookMenu: View {
     var body: some View {
         Button("Read", systemImage: "book") { model.open(book) }
         Button("Details", systemImage: "info.circle") { actions.show(book) }
-        Divider()
-        StatusButtons(book: book)
-        CollectionMenu(book: book)
-        Divider()
-        Button("More Actions", systemImage: "ellipsis.circle") { model.send("more", ["path": book.path]) }
+        if book.isHere {
+            Divider()
+            StatusButtons(book: book)
+            CollectionMenu(book: book)
+            Divider()
+            Button("More Actions", systemImage: "ellipsis.circle") { model.send("more", ["path": book.path]) }
+        } else {
+            Button("Download", systemImage: "icloud.and.arrow.down") { model.send("download", ["path": book.path]) }
+        }
         Button("Delete", systemImage: "trash", role: .destructive) { actions.delete(book) }
+    }
+}
+
+private struct DeleteButtons: View {
+    let book: LibraryBook
+    @Environment(LibraryModel.self) private var model
+
+    var body: some View {
+        switch book.cloud {
+        case "cloud":
+            Button("Remove Download") { model.send("delete", ["path": book.path]) }
+            Button("Delete from iCloud Too", role: .destructive) { deleteEverywhere() }
+        case nil:
+            Button("Delete Book", role: .destructive) { model.send("delete", ["path": book.path]) }
+        default:
+            Button(book.isHere ? "Delete Book" : "Delete from iCloud", role: .destructive) { deleteEverywhere() }
+        }
+    }
+
+    private func deleteEverywhere() {
+        model.send("delete", ["path": book.path, "everywhere": true])
+    }
+}
+
+private func deleteMessage(_ book: LibraryBook) -> String {
+    switch book.cloud {
+    case "cloud": "Removing the download keeps the book, your place and your highlights in iCloud."
+    case nil: "The file, your progress and your highlights are removed from this device."
+    default: "The book is removed from iCloud. Devices that have downloaded it keep their copy."
     }
 }
 
@@ -637,6 +708,7 @@ private struct LibraryToolbar: ToolbarContent {
                 Button("New Collection…", systemImage: "bookmark") { actions.newCollection(nil) }
                 Button("Look for New Books", systemImage: "arrow.clockwise") { model.send("reload") }
                 Divider()
+                Button("iCloud", systemImage: "icloud") { model.send("icloud") }
                 Button("File Browser", systemImage: "folder") { model.send("file_browser") }
                 Button("Settings and Tools", systemImage: "gearshape") { model.send("menu") }
             }
@@ -820,6 +892,7 @@ private func bookLabel(_ book: LibraryBook) -> String {
     case .complete: parts.append("Finished")
     case .abandoned: parts.append("On hold")
     }
+    if !book.isHere { parts.append("In iCloud, not downloaded") }
     return parts.joined(separator: ", ")
 }
 
@@ -848,7 +921,13 @@ private struct StatusLine: View {
     let book: LibraryBook
 
     var body: some View {
-        Group {
+        HStack(spacing: 5) {
+            switch book.cloud {
+            case "only": Image(systemName: "icloud.and.arrow.down")
+            case "down": ProgressView().controlSize(.mini)
+            case "up": Image(systemName: "icloud.and.arrow.up")
+            default: EmptyView()
+            }
             switch book.status {
             case .new: Text(book.format)
             case .reading: Text(book.progressLabel).monospacedDigit()
@@ -1252,9 +1331,9 @@ private struct BookCard: View {
         .onAppear { model.send("describe", ["path": path]) }
         .onChange(of: model.byPath[path] == nil) { _, gone in if gone { dismiss() } }
         .confirmationDialog("Delete this book?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete Book", role: .destructive) { model.send("delete", ["path": path]) }
+            if let book = model.byPath[path] { DeleteButtons(book: book).environment(model) }
         } message: {
-            Text("The file, your progress and your highlights are removed from this device.")
+            if let book = model.byPath[path] { Text(deleteMessage(book)) }
         }
         .alert("New Collection", isPresented: $naming) {
             TextField("Name", text: $newName)
@@ -1288,14 +1367,23 @@ private struct BookCard: View {
                         .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
+            if let device = book.device {
+                Label("Last read on \(device)", systemImage: "icloud").font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Button {
                 dismiss()
                 model.open(book)
             } label: {
-                Text(book.status == .new ? "Read" : book.status == .complete ? "Read Again" : "Continue Reading")
-                    .font(.headline).frame(maxWidth: .infinity)
+                HStack(spacing: 8) {
+                    if book.cloud == "down" { ProgressView() }
+                    Text(book.cloud == "down" ? "Downloading" : !book.isHere ? "Download and Read"
+                        : book.status == .new ? "Read" : book.status == .complete ? "Read Again" : "Continue Reading")
+                }
+                .font(.headline).frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
+            .disabled(book.cloud == "down")
         }
     }
 
@@ -1337,18 +1425,22 @@ private struct BookCard: View {
 
     private func menu(_ book: LibraryBook) -> some View {
         Menu("More", systemImage: "ellipsis") {
-            StatusButtons(book: book)
-            CollectionMenu(book: book)
-                .environment(\.libraryActions, LibraryActions(newCollection: { _ in newName = ""; naming = true }))
-            if book.status != .new {
-                Button("Mark as Unread", systemImage: "circle") {
-                    model.send("set_status", ["path": path, "status": "new"])
+            if book.isHere {
+                StatusButtons(book: book)
+                CollectionMenu(book: book)
+                    .environment(\.libraryActions, LibraryActions(newCollection: { _ in newName = ""; naming = true }))
+                if book.status != .new {
+                    Button("Mark as Unread", systemImage: "circle") {
+                        model.send("set_status", ["path": path, "status": "new"])
+                    }
                 }
-            }
-            Divider()
-            Button("More Actions", systemImage: "ellipsis.circle") {
-                dismiss()
-                model.send("more", ["path": path])
+                Divider()
+                Button("More Actions", systemImage: "ellipsis.circle") {
+                    dismiss()
+                    model.send("more", ["path": path])
+                }
+            } else {
+                Button("Download", systemImage: "icloud.and.arrow.down") { model.send("download", ["path": path]) }
             }
             Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
         }

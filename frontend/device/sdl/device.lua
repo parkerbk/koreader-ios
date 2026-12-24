@@ -521,6 +521,7 @@ function Device:init()
                 -- composite. Force a full repaint to re-establish
                 -- the texture and present.
                 UIManager:setDirty("all", "full")
+                if isIOS then UIManager:broadcastEvent(Event:new("AppForeground")) end
             elseif ev.code == SDL.SDL.SDL_EVENT_WILL_ENTER_BACKGROUND
                     or ev.code == SDL.SDL.SDL_EVENT_DID_ENTER_BACKGROUND
                     or ev.code == SDL.SDL.SDL_EVENT_TERMINATING then
@@ -736,6 +737,8 @@ function Device:UIManagerReady(uimgr)
         UIManager:scheduleIn(2, self.window_size_watch)
         require("device/sdl/ioslog").start(UIManager)
         require("ui/pageappearance"):start(UIManager)
+        -- Later: it needs modules that need the device.
+        UIManager:nextTick(function() require("cloudsync"):start() end)
     end
 end
 

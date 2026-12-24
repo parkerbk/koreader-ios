@@ -32,6 +32,7 @@ local NativeScreen = WidgetContainer:extend{
     name = "nativescreen",
     screen = nil,
     shown = {}, -- screen name -> widget, for passing events on
+    listeners = {}, -- the same for what isn't a screen: name -> function
 }
 
 -- One queue serves every screen, so one handler empties it.
@@ -43,8 +44,16 @@ local function drain()
         local widget = ok and NativeScreen.shown[values.screen]
         if widget then
             widget:handleScreenEvent(values.event, values)
+        elseif ok and NativeScreen.listeners[values.screen] then
+            NativeScreen.listeners[values.screen](values.event, values)
         end
     end
+end
+
+--- Takes events from native code that has no screen, such as iCloud's.
+function NativeScreen.listen(name, fn)
+    NativeScreen.listeners[name] = fn
+    NativeBridge:on(NativeBridge.SCREEN, drain)
 end
 
 function NativeScreen:init()

@@ -75,6 +75,12 @@ targets:
         type: file
       - path: platform/ios/NativeScreen.swift
         type: file
+      - path: platform/ios/CloudSettings.swift
+        type: file
+      - path: platform/ios/CloudStore.swift
+        type: file
+      - path: platform/ios/NoticeBanner.swift
+        type: file
       - path: platform/ios/LibraryScreen.swift
         type: file
       - path: platform/ios/AppearanceSheet.swift
