@@ -625,7 +625,9 @@ function NativeLibrary:onCloseWidget()
 end
 
 function NativeLibrary:onCloud(what, values)
-    if what == "changed" then
+    if what == "new_account" then
+        for _, file in pairs(NativeLibrary.files) do file.seeded, file.from = nil, nil end
+    elseif what == "changed" then
         for _, file in pairs(NativeLibrary.files) do
             if file.id and values.books[file.id] then file.from = nil end
         end

@@ -69,8 +69,14 @@ final class CloudStore: NSObject, @unchecked Sendable {
     private func connect() {
         root = nil
         files = [:]
+        timer?.cancel()
+        DispatchQueue.main.async { self.query?.stop(); self.query = nil }
         #if targetEnvironment(simulator)
         if let folder = ProcessInfo.processInfo.environment["KO_CLOUD_DIR"] {
+            guard isSameAccount((ProcessInfo.processInfo.environment["KO_CLOUD_ACCOUNT"] ?? "") as NSString) else {
+                report(state: "other_account")
+                return
+            }
             root = URL(fileURLWithPath: folder, isDirectory: true)
             isFolder = true
             let timer = DispatchSource.makeTimerSource(queue: work)
@@ -81,7 +87,7 @@ final class CloudStore: NSObject, @unchecked Sendable {
             return
         }
         #endif
-        guard FileManager.default.ubiquityIdentityToken != nil else {
+        guard let token = FileManager.default.ubiquityIdentityToken else {
             report(state: "signed_out")
             return
         }
@@ -90,8 +96,43 @@ final class CloudStore: NSObject, @unchecked Sendable {
             report(state: "unavailable")
             return
         }
+        guard isSameAccount(token) else {
+            report(state: "other_account")
+            return
+        }
         root = container.appendingPathComponent("Documents", isDirectory: true)
         DispatchQueue.main.async { self.startQuery() }
+    }
+
+    private var accountFile: URL? { mirror?.appendingPathComponent("account") }
+
+    /// Whether the mirror belongs to the signed-in account. With another one,
+    /// nothing moves either way until the user says so: the reading of two
+    /// people must not mix.
+    private func isSameAccount(_ token: any NSCoding & NSObjectProtocol) -> Bool {
+        guard let accountFile else { return false }
+        if let data = try? Data(contentsOf: accountFile) {
+            guard let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return false }
+            coder.requiresSecureCoding = false // Apple doesn't say what class a token is
+            return token.isEqual(coder.decodeObject(forKey: NSKeyedArchiveRootObjectKey))
+        }
+        guard let data = try? NSKeyedArchiver.archivedData(withRootObject: token, requiringSecureCoding: false),
+              (try? data.write(to: accountFile, options: .atomic)) != nil else { return false }
+        return true
+    }
+
+    /// The user wants to sync with the account that's signed in now: what came
+    /// from the other one goes, and this device's own state is written anew.
+    func useThisAccount() {
+        work.async {
+            guard let mirror = self.mirror, let accountFile = self.accountFile else { return }
+            let sync = mirror.appendingPathComponent("Sync", isDirectory: true)
+            try? FileManager.default.removeItem(at: sync)
+            try? FileManager.default.createDirectory(at: sync, withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: accountFile)
+            postScreenEvent("cloud", "new_account")
+            self.connect()
+        }
     }
 
     // MARK: What's in iCloud
@@ -359,6 +400,11 @@ public func ko_ios_cloud_start(_ mirror: UnsafePointer<CChar>, _ device: UnsafeP
 }
 
 /// This device's states in the mirror changed.
+@_cdecl("ko_ios_cloud_use_account")
+public func ko_ios_cloud_use_account() {
+    CloudStore.shared.useThisAccount()
+}
+
 @_cdecl("ko_ios_cloud_push")
 public func ko_ios_cloud_push() {
     CloudStore.shared.pushSoon()

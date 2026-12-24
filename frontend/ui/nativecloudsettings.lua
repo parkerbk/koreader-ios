@@ -54,6 +54,9 @@ function NativeCloudSettings:show()
         end
         CloudSync:notify("settings", {})
     end
+    function events.use_account()
+        CloudSync:useThisAccount()
+    end
     function events.sync_now()
         CloudSync:retryWaiting()
         CloudSync:notify("settings", {})

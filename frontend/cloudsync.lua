@@ -27,6 +27,7 @@ local util = require("util")
 
 ffi.cdef[[
 void ko_ios_cloud_start(const char *mirror, const char *device);
+void ko_ios_cloud_use_account(void);
 void ko_ios_cloud_push(void);
 void ko_ios_cloud_upload(const char *book, const char *path, const char *name, bool wifi_only);
 void ko_ios_cloud_download(const char *book, const char *name, const char *folder);
@@ -35,7 +36,7 @@ const char *ko_ios_device_name(void);
 ]]
 
 local CloudSync = {
-    state = "starting", -- ready, signed_out, unavailable
+    state = "starting", -- ready, signed_out, unavailable, other_account
     files = {}, -- name in iCloud's Books -> { size, uploaded, progress }
     moving = {}, -- book id -> "up" or "down"
     waiting = {}, -- book id -> true, for Wi-Fi
@@ -48,7 +49,7 @@ local CloudSync = {
 -- Settings
 
 function CloudSync:positionsOn()
-    return self.state ~= "starting" and self.state ~= "unavailable" and G_reader_settings:nilOrTrue("cloud_positions")
+    return (self.state == "ready" or self.state == "signed_out") and G_reader_settings:nilOrTrue("cloud_positions")
 end
 
 function CloudSync:libraryOn()
@@ -89,6 +90,8 @@ function CloudSync:onEvent(event, values)
             self.files[file.name] = file
         end
         self.listed = values.state == "ready"
+    elseif event == "new_account" then
+        self.cache, self.infos, self.last_change = {}, nil, nil
     elseif event == "changed" then
         self.last_change = os.time()
         local books = {}
@@ -383,6 +386,11 @@ function CloudSync:offer(id, path, book, cover)
     end
     self.moving[id] = "up"
     ffi.C.ko_ios_cloud_upload(id, path, name, G_reader_settings:nilOrTrue("cloud_wifi_only"))
+end
+
+--- Syncs with the account that's signed in now instead of the one before.
+function CloudSync:useThisAccount()
+    ffi.C.ko_ios_cloud_use_account()
 end
 
 --- Tries again what waited for Wi-Fi.

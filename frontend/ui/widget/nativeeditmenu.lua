@@ -98,15 +98,17 @@ function NativeEditMenu:onShow()
         })
     end
     local rect = self.rect or Geom:new{ x = self.dimen.w / 2, y = self.dimen.h / 2, w = 1, h = 1 }
+    -- KOReader's screen lies within the safe area, the menu's view doesn't.
+    local SDL = require("ffi/SDL3")
     ffi.C.ko_ios_editmenu_show(json.encode{
         menu = self.menu_id,
         items = items,
-        x = rect.x,
-        y = rect.y,
+        x = rect.x + SDL.safe_left,
+        y = rect.y + SDL.safe_top,
         w = rect.w,
         h = rect.h,
-        screen_w = Screen:getWidth(),
-        screen_h = Screen:getHeight(),
+        screen_w = Screen:getWidth() + SDL.safe_left + SDL.safe_right,
+        screen_h = Screen:getHeight() + SDL.safe_top + SDL.safe_bottom,
         dark = G_reader_settings:isTrue("night_mode"),
     })
 end
