@@ -68,16 +68,6 @@ final class ReaderBarsModel {
     }
 }
 
-/// Holds the SwiftUI layer. Touches SwiftUI doesn't use travel up the responder
-/// chain, and SDL's view, next in line, would take them as taps on the page:
-/// this stops them here.
-private final class TouchSinkView: UIView {
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
-}
-
 /// The SwiftUI layer over SDL's view.
 @MainActor
 private final class ReaderBarsHost {

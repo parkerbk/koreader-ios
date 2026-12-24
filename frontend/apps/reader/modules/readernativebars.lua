@@ -54,6 +54,7 @@ function ReaderNativeBars:init()
 end
 
 function ReaderNativeBars:onReaderReady()
+    require("ui/pageappearance"):matchBezel(true)
     self:takeOverTaps()
 end
 
@@ -211,7 +212,7 @@ function ReaderNativeBars:handleAction(action, value)
         ui:handleEvent(Event:new("ToggleBookmark"))
         UIManager:nextTick(function() self:update() end)
     elseif action == ACTION_TYPOGRAPHY then
-        ui:handleEvent(Event:new("ShowConfigMenu"))
+        require("apps/reader/modules/readernativeappearance"):show(ui)
     elseif action == ACTION_MENU then
         ui:handleEvent(Event:new("ShowMenu"))
     elseif action == ACTION_GOTO_PROGRESS then
@@ -243,6 +244,7 @@ function ReaderNativeBars:onCloseDocument()
 end
 
 function ReaderNativeBars:onCloseWidget()
+    require("ui/pageappearance"):matchBezel(false)
     self:setVisible(false)
     NativeBridge:off(NativeBridge.BARS, self.drain_func)
     NativeBridge:unwatchStack(self.stack_func)

@@ -73,6 +73,10 @@ targets:
         type: file
       - path: platform/ios/RichSheet.swift
         type: file
+      - path: platform/ios/NativeScreen.swift
+        type: file
+      - path: platform/ios/AppearanceSheet.swift
+        type: file
       - path: platform/ios/AppIcon.icon
         type: file
         buildPhase: resources

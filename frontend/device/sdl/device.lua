@@ -735,6 +735,7 @@ function Device:UIManagerReady(uimgr)
         self.window_size_watch = function() self:watchIOSWindowSize() end
         UIManager:scheduleIn(2, self.window_size_watch)
         require("device/sdl/ioslog").start(UIManager)
+        require("ui/pageappearance"):start(UIManager)
     end
 end
 

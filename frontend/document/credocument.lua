@@ -845,8 +845,12 @@ function CreDocument:drawCurrentView(target, x, y, rect, pos)
     -- as well as the global SW dithering setting.
 
     --local start_time = time.now()
+    -- On iOS, colored text gets inverted with the page: keeping its color
+    -- would leave the usual navy links unreadable on a dark background.
+    local keep_text_colors
+    if os.getenv("KO_IOS") == "1" then keep_text_colors = false end
     self._drawn_images_count, self._drawn_images_surface_ratio =
-        self._document:drawCurrentPage(self.buffer, self.render_color, Screen.night_mode and self._nightmode_images, self._smooth_scaling, Screen.sw_dithering)
+        self._document:drawCurrentPage(self.buffer, self.render_color, Screen.night_mode and self._nightmode_images, self._smooth_scaling, Screen.sw_dithering, keep_text_colors)
     --local end_time = time.now()
     --print(string.format("CreDocument:drawCurrentView: Rendering took %9.3f ms", time.to_ms(end_time - start_time))
 

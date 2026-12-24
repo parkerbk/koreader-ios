@@ -27,6 +27,8 @@ local NativeBridge = {
     EDIT_MENU = 16, -- EditMenu.swift: the edit menu at a selection
     GOTO = 32,  -- GotoSheet.swift: go to a page
     RICH = 64,  -- RichSheet.swift: footnotes, Wikipedia results
+    SCREEN = 128, -- NativeScreen.swift: appearance, library, iCloud, statistics
+    SYSTEM = 256, -- SystemAppearance in AppearanceSheet.swift: iOS went light or dark
 
     handlers = {}, -- channel -> { [fn] = true }
     stack_watchers = {}, -- fn -> true
