@@ -63,6 +63,7 @@ enum NativeScreens {
         case "backup": screen = BackupScreen.shared
         case "status": screen = BookStatusScreen.shared
         case "stats": screen = StatsScreen.shared
+        case "review": screen = ReviewScreen.shared
         case "icloud": screen = CloudSettingsScreen.shared
         default: return nil
         }

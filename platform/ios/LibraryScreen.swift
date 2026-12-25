@@ -124,6 +124,8 @@ private struct LibrarySnapshot: Decodable {
     var detail: LibraryDetail?
     var cloud_library: Bool?
     var reading: ReadingToday?
+    /// Today's highlights have been gone over.
+    var reviewed: Bool?
 }
 
 /// Today's reading, for the goal on Home.
@@ -187,6 +189,8 @@ final class LibraryModel {
     private(set) var loading = true
     private(set) var syncsBooks = false
     private(set) var today: ReadingToday?
+    private(set) var reviewed = false
+    private(set) var hasNotes = false
     /// Siri and Spotlight have what's in `byPath`.
     private var isIndexed = false
     /// The book Lua is opening, until its first page is up.
@@ -197,6 +201,7 @@ final class LibraryModel {
         left = next.left ?? 0
         syncsBooks = next.cloud_library ?? false
         today = next.reading
+        reviewed = next.reviewed ?? false
         booksFolder = next.books_dir.map { URL(fileURLWithPath: $0, isDirectory: true) }
         if let formats = next.formats { self.formats = Set(formats.map { $0.lowercased() }) }
         if detail != next.detail { detail = next.detail }
@@ -234,6 +239,7 @@ final class LibraryModel {
         reading = books
             .filter { $0.opened != nil && $0.status != .complete && $0.status != .abandoned }
             .sorted { ($0.opened ?? 0) > ($1.opened ?? 0) }
+        hasNotes = books.contains { $0.notes == true }
         recentlyAdded = Array(books.sorted { $0.added > $1.added }.prefix(20))
 
         let bySeriesOrder: (LibraryBook, LibraryBook) -> Bool = {
@@ -775,7 +781,12 @@ private struct HomeView: View {
                 if !model.reading.isEmpty {
                     ContinueRow(books: Array(model.reading.prefix(12)))
                 }
-                if let today = model.today, !model.books.isEmpty { GoalRow(today: today) }
+                if let today = model.today, !model.books.isEmpty {
+                    VStack(spacing: 20) {
+                        GoalRow(today: today)
+                        if model.hasNotes { ReviewRow() }
+                    }
+                }
                 if !model.upNext.isEmpty {
                     CoverRow(title: "Next in Series", books: model.upNext)
                 }
@@ -823,6 +834,32 @@ private struct GoalRow: View {
         .padding(.horizontal, 20)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Shows your reading statistics")
+    }
+}
+
+private struct ReviewRow: View {
+    @Environment(LibraryModel.self) private var model
+
+    var body: some View {
+        Button { model.send("review") } label: {
+            HStack(spacing: 14) {
+                Image(systemName: model.reviewed ? "checkmark.circle.fill" : "highlighter")
+                    .font(.title2).foregroundStyle(.tint).frame(width: 36, height: 36)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Daily Highlights").font(.headline)
+                    Text(model.reviewed ? "Done for today" : "A few from all your books")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 20)
+        .accessibilityElement(children: .combine)
     }
 }
 

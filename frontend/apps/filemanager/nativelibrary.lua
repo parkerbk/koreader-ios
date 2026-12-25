@@ -611,6 +611,7 @@ function NativeLibrary:makeSnapshot()
         detail = self.detail,
         cloud_library = CloudSync:libraryOn() or nil,
         reading = require("ui/readingstats").getToday(),
+        reviewed = require("ui/highlightreviewscreen").isDone(),
     }
     if self.send_books then
         self.send_books = false
@@ -744,7 +745,7 @@ function events:open(values)
         manager:terminateBackgroundJobs() -- the file browser's own
     end
     -- Seamless: the library stays up until the first page is ready.
-    require("apps/reader/readerui"):showReader(values.path, nil, true)
+    require("apps/reader/readerui"):showReader(values.path, nil, true, nil, values.after_open)
 end
 
 --- Everything about one book that would be too much to send for all of them.
@@ -945,6 +946,10 @@ end
 
 function events:stats()
     require("ui/readingstats"):show(self.ui)
+end
+
+function events:review()
+    require("ui/highlightreviewscreen"):show(self)
 end
 
 function events:backup()

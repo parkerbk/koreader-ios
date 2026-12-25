@@ -94,6 +94,8 @@ targets:
       - path: platform/ios/EditDetails.swift
       - path: platform/ios/BookStatusSheet.swift
         type: file
+      - path: platform/ios/HighlightReview.swift
+        type: file
       - path: platform/ios/CloudStore.swift
         type: file
       - path: platform/ios/BackgroundHTTP.swift
