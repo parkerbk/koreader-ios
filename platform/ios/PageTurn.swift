@@ -108,6 +108,8 @@ private final class PageDrag: NSObject, UIGestureRecognizerDelegate {
     func allow(left: Bool, right: Bool, notAtEdges: Bool) {
         allowed = (left, right)
         self.notAtEdges = notAtEdges
+        // The book closed before it could turn back.
+        if !left, !right, turningBack { remove() }
         if (left || right), recognizer.view == nil {
             ko_ios_main_window()?.rootViewController?.view.addGestureRecognizer(recognizer)
         }

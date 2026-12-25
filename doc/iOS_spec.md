@@ -449,4 +449,4 @@ Everything runs on the main thread, so whatever takes long there is felt.
   follow the user's beta setting?
 - Builds 12-14 crashed in the garbage collector because `ios_statvfs.c`
   overflowed `struct statvfs` (see §8); build 15 removes it. The log that hunted it
-  (`background.log`, with a full collection every 2 minutes) was removed after build 25.
+  (`background.log`, with a full collection every 2 minutes) was removed in build 26.
