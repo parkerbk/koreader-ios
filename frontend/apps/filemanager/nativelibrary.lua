@@ -25,13 +25,17 @@ local NativeScreen = require("ui/widget/nativescreen")
 local ReadCollection = require("readcollection")
 local ReadHistory = require("readhistory")
 local UIManager = require("ui/uimanager")
+local ffi = require("ffi")
 local ffiUtil = require("ffi/util")
 local filemanagerutil = require("apps/filemanager/filemanagerutil")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local md5 = require("ffi/sha2").md5
+local time = require("ui/time")
 local util = require("util")
 local _ = require("gettext")
+
+ffi.cdef[[bool ko_ios_touched_within(double seconds);]]
 
 -- Sharp on an iPad's large covers; Cover Browser scales it down for its own views.
 local COVER_SPECS = { max_cover_w = 600, max_cover_h = 900 }
@@ -155,7 +159,8 @@ end
 --- Where added and downloaded books go: never next to KOReader's own files,
 -- some of which it runs.
 function NativeLibrary.getBooksDir()
-    local home = ffiUtil.realpath(filemanagerutil.getHomeFolder())
+    -- The home folder may have been deleted or renamed since it was chosen.
+    local home = ffiUtil.realpath(filemanagerutil.getHomeFolder()) or ffiUtil.realpath(DataStorage:getDataDir())
     return home .. "/Books"
 end
 
@@ -525,6 +530,7 @@ function NativeLibrary:startScan()
     end)
     self.scan_queue = queue
     self.scan_index = 1
+    self.scan_read = nil
     self.scanning = true
     UIManager:preventStandby()
     self:update()
@@ -540,22 +546,53 @@ function NativeLibrary:scanNext()
         self:refresh() -- other devices may know these books
         return
     end
-    self.scan_index = self.scan_index + 1
+    if ffi.C.ko_ios_touched_within(1) then
+        -- Reading a book holds up the whole app, and the user may be scrolling.
+        UIManager:scheduleIn(0.25, self.scan_func)
+        return
+    end
+    -- The first book needs the engine, whose start takes longer than any book.
+    local start = time.now()
+    while require("document/credocument"):engineInitStep() do
+        if time.now() - start > time.ms(5) then
+            UIManager:scheduleIn(0.01, self.scan_func)
+            return
+        end
+    end
     local file = NativeLibrary.files[path]
-    if file then
-        local ok, err = pcall(function()
-            if self:needsReading(path, file) then
-                self.getBookInfoManager():extractBookInfo(path, COVER_SPECS)
-                self.did_read = true
-            end
-            saveCover(path, file)
-            file.id = file.id or util.partialMD5(path)
+    -- Two steps, since each holds up the app: read the book, then save its cover.
+    if file and self.scan_read ~= path then
+        self.scan_read = path
+        local ok, needed = pcall(function()
+            if not self:needsReading(path, file) then return false end
+            self.did_read = true
+            self.getBookInfoManager():extractBookInfo(path, COVER_SPECS)
+            return true
         end)
-        if not ok then logger.warn("nativelibrary: can't read", path, err) end
+        if not ok then
+            logger.warn("nativelibrary: can't read", path, needed)
+            file.scan_failed = true
+        end
+        if needed then
+            UIManager:scheduleIn(0.01, self.scan_func)
+            return
+        end
+    end
+    self.scan_index = self.scan_index + 1
+    self.scan_read = nil
+    if file then
+        if not file.scan_failed then
+            local ok, err = pcall(function()
+                saveCover(path, file)
+                file.id = file.id or util.partialMD5(path)
+            end)
+            if not ok then logger.warn("nativelibrary: can't read", path, err) end
+        end
+        file.scan_failed = nil
         file.scanned = true
         self:bookChanged(path)
     end
-    -- Reading a book holds up the whole app: leave room between them to scroll.
+    -- Leave room between them for whatever else the app has to do.
     UIManager:scheduleIn(0.05, self.scan_func)
 end
 

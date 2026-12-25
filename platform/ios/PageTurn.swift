@@ -1,8 +1,8 @@
 //
 // PageTurn.swift
 //
-// Page-turn animation over KOReader's drawing, and whether the screen may go to
-// sleep (see frontend/apps/reader/modules/readernativepage.lua).
+// Page-turn animation over KOReader's drawing, swipes that the page follows, and
+// whether the screen may go to sleep (see frontend/apps/reader/modules/readernativepage.lua).
 //
 
 import UIKit
@@ -16,7 +16,7 @@ private enum TurnStyle: Int32 {
 @MainActor
 private final class PageTurn {
     static let shared = PageTurn()
-    private static let duration = 0.28
+    private static let duration = 0.2
     private var picture: UIView?
     private var curl: PageCurl?
 
@@ -60,7 +60,7 @@ private final class PageTurn {
     }
 
     /// The next turn doesn't wait for this one.
-    private func finish() {
+    func finish() {
         curl?.remove()
         curl = nil
         picture?.removeFromSuperview()
@@ -77,6 +77,127 @@ private final class PageTurn {
         animation.fillMode = .forwards
         animation.isRemovedOnCompletion = false
         return animation
+    }
+}
+
+/// A swipe the page follows. A picture of the page moves with the finger while
+/// Lua turns the page under it; let go early, it slides back and Lua turns back.
+@MainActor
+private final class PageDrag: NSObject, UIGestureRecognizerDelegate {
+    static let shared = PageDrag()
+    /// Held this long, a touch selects text (HOLD_INTERVAL_MS in gesturedetector.lua).
+    private static let holdDuration = 0.45
+
+    private let recognizer = UIPanGestureRecognizer()
+    private var allowed = (left: false, right: false)
+    private var notAtEdges = false
+    private var touchStart: TimeInterval = 0
+    private var picture: UIView?
+    private var goesLeft = false
+    /// Slid back, but Lua hasn't drawn the old page under it yet.
+    private var turningBack = false
+
+    override init() {
+        super.init()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        recognizer.addTarget(self, action: #selector(dragged))
+    }
+
+    func allow(left: Bool, right: Bool, notAtEdges: Bool) {
+        allowed = (left, right)
+        self.notAtEdges = notAtEdges
+        if (left || right), recognizer.view == nil {
+            ko_ios_main_window()?.rootViewController?.view.addGestureRecognizer(recognizer)
+        }
+    }
+
+    /// The old page is drawn; it's on screen a frame or two later.
+    func done() {
+        let old = picture
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.035) { [self] in
+            guard turningBack, picture === old else { return }
+            remove()
+        }
+    }
+
+    // Bars and covers lie over the page, and their touches are their own.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touchStart = touch.timestamp
+        return touch.view === recognizer.view && touch.type == .direct
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard !turningBack, let page = recognizer.view, !UIAccessibility.isVoiceOverRunning,
+              ProcessInfo.processInfo.systemUptime - touchStart < Self.holdDuration else { return false }
+        let move = recognizer.translation(in: page)
+        guard abs(move.x) > 1.5 * abs(move.y), move.x < 0 ? allowed.left : allowed.right else { return false }
+        if notAtEdges {
+            let y = recognizer.location(in: page).y - move.y
+            guard (page.bounds.height / 8 ... page.bounds.height * 7 / 8).contains(y) else { return false }
+        }
+        // Not known later: the translation starts over at zero.
+        goesLeft = move.x < 0
+        return true
+    }
+
+    @objc private func dragged() {
+        guard let page = recognizer.view else { return }
+        switch recognizer.state {
+        case .began: begin(over: page)
+        case .changed: move(to: recognizer.translation(in: page).x)
+        case .ended:
+            // Where it would get to by itself decides.
+            let end = recognizer.translation(in: page).x + 0.15 * recognizer.velocity(in: page).x
+            settle(turned: (goesLeft ? -end : end) > page.bounds.width * 0.25)
+        case .cancelled, .failed: settle(turned: false)
+        default: break
+        }
+    }
+
+    private func begin(over page: UIView) {
+        PageTurn.shared.finish()
+        remove()
+        guard let window = page.window, let picture = page.snapshotView(afterScreenUpdates: false) else { return }
+        picture.frame = page.frame
+        picture.isUserInteractionEnabled = false
+        picture.layer.shadowOpacity = 0.25
+        picture.layer.shadowRadius = 8
+        picture.layer.shadowPath = CGPath(rect: picture.bounds, transform: nil)
+        window.insertSubview(picture, aboveSubview: page)
+        self.picture = picture
+        move(to: recognizer.translation(in: page).x)
+        // On screen before the new page is drawn under it.
+        CATransaction.flush()
+        postScreenEvent("page", "drag", ["left": goesLeft])
+    }
+
+    private func move(to x: CGFloat) {
+        picture?.transform = CGAffineTransform(translationX: goesLeft ? min(x, 0) : max(x, 0), y: 0)
+    }
+
+    private func settle(turned: Bool) {
+        guard let picture else { return }
+        let width = picture.bounds.width
+        let left = turned ? width - abs(picture.transform.tx) : abs(picture.transform.tx)
+        turningBack = !turned
+        // Reduce Motion doesn't apply up to here: the finger moved it.
+        let duration = UIAccessibility.isReduceMotionEnabled ? 0 : 0.1 + 0.12 * left / width
+        UIView.animate(withDuration: duration, delay: 0, options: .curveEaseOut) {
+            // The shadow has to be off the screen too.
+            let away = (width + 24) * (self.goesLeft ? -1 : 1)
+            picture.transform = turned ? CGAffineTransform(translationX: away, y: 0) : .identity
+        } completion: { _ in
+            guard self.picture === picture else { return }
+            if turned { self.remove() } else { postScreenEvent("page", "drag_cancelled") }
+        }
+    }
+
+    func remove() {
+        picture?.removeFromSuperview()
+        picture = nil
+        turningBack = false
     }
 }
 
@@ -98,6 +219,8 @@ private final class PageCurl {
             options: [.spineLocation: (spread ? UIPageViewController.SpineLocation.mid : .min).rawValue])
         controller.isDoubleSided = spread
         controller.view.isUserInteractionEnabled = false
+        // UIKit's own pace is made for a finger, and slow after a tap.
+        controller.view.layer.speed = 1.6
         controller.view.frame = page.frame
         controller.setViewControllers(pictures(), direction: .forward, animated: false)
     }
@@ -146,6 +269,19 @@ public func ko_ios_page_turn(_ style: Int32, _ forward: Bool, _ spread: Bool) {
     MainActor.assumeIsolated {
         PageTurn.shared.turn(TurnStyle(rawValue: style) ?? .fade, forward: forward, spread: spread)
     }
+}
+
+/// Which swipes the page follows; `not_at_edges` leaves those along the top and
+/// bottom to KOReader.
+@_cdecl("ko_ios_page_drag_allow")
+public func ko_ios_page_drag_allow(_ left: Bool, _ right: Bool, _ not_at_edges: Bool) {
+    MainActor.assumeIsolated { PageDrag.shared.allow(left: left, right: right, notAtEdges: not_at_edges) }
+}
+
+/// Lua has turned back after "drag_cancelled".
+@_cdecl("ko_ios_page_drag_done")
+public func ko_ios_page_drag_done() {
+    MainActor.assumeIsolated { PageDrag.shared.done() }
 }
 
 @_cdecl("ko_ios_keep_awake")

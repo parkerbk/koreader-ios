@@ -354,7 +354,7 @@ function Subprocess.getSystem(isInBackground)
     int unlink(const char *);
     ]]
     local util = require("ffi/util")
-    local IOSLog = require("device/sdl/ioslog")
+    local logger = require("logger")
     return {
         http = {
             start = function(order, body) return C.ko_ios_http_start(order, body, body and #body or 0) end,
@@ -386,8 +386,11 @@ function Subprocess.getSystem(isInBackground)
         schedule = function(seconds, fn) require("ui/uimanager"):scheduleIn(seconds, fn) end,
         sleep = function(seconds) util.usleep(seconds * 1000000) end,
         now = os.time,
-        log = IOSLog.log,
-        describe = IOSLog.describe,
+        log = function(fmt, ...) logger.dbg(string.format(fmt, ...)) end,
+        describe = function(func)
+            local info = debug.getinfo(func, "S")
+            return string.format("%s:%d", info.short_src, info.linedefined)
+        end,
     }
 end
 

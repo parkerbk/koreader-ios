@@ -415,6 +415,28 @@ Designed in [`native-shell-plan.md`](native-shell-plan.md): the native library
 reading position and library (phase 6), and the remaining gaps against other
 e-readers (phase 7).
 
+### 10.1 Speed
+
+Everything runs on the main thread, so whatever takes long there is felt.
+
+- **Waiting for input.** SDL on iOS woke up every millisecond.
+  `base/thirdparty/sdl3/ios_run_loop.patch` waits in the run loop instead: up
+  to 100 ms when idle (16 ms with a game controller open), 8 ms for half a
+  second after anything happened. An event from any thread ends the wait. Idle
+  use in the simulator went from about 11 % of a core to under 1 %.
+- **Drawing ahead.** 0.3 s after a turn, `ReaderNativePage` has crengine draw the
+  next and previous page (`CreDocument:drawPageAhead`). They are dropped with the
+  call cache, and in the background.
+- **Swipes follow the finger** (`PageDrag` in `PageTurn.swift`): the page turns
+  underneath when the swipe starts, and back if it's let go early. Only for
+  reflowable books in page mode, and not when KOReader's multiswipes are on or
+  a swipe turns no pages; `ReaderNativePage:canDrag` decides, and KOReader
+  handles all other swipes.
+- **Reading new books.** The library and Cover Browser stop while the screen is
+  touched and for a second after (`ko_ios_touched_within`), and do a book in
+  steps. `CreDocument:engineInitStep` spreads crengine's start, which registers
+  every font.
+
 ## 11. Open questions
 
 - Does SDL3 on iOS emit `WINDOW_PIXEL_SIZE_CHANGED` reliably on fold /
@@ -426,7 +448,5 @@ e-readers (phase 7).
 - Should the version in Storefront's catalog be stable-only on iOS, or
   follow the user's beta setting?
 - Builds 12-14 crashed in the garbage collector because `ios_statvfs.c`
-  overflowed `struct statvfs` (see §8); build 15 removes it. Build 13 added
-  `background.log` in Documents (`frontend/device/sdl/ioslog.lua`): lifecycle
-  steps, scheduled tasks, inline subprocesses, and a full collection after each
-  flush and every 2 minutes. Remove it once build 15 has run a few days clean.
+  overflowed `struct statvfs` (see §8); build 15 removes it. The log that hunted it
+  (`background.log`, with a full collection every 2 minutes) was removed after build 25.

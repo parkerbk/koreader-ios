@@ -9,6 +9,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local RenderImage = require("ui/renderimage")
 local SQ3 = require("lua-ljsqlite3/init")
 local UIManager = require("ui/uimanager")
+local ffi = require("ffi")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local util = require("util")
@@ -17,6 +18,10 @@ local time = require("ui/time")
 local _ = require("gettext")
 local N_ = _.ngettext
 local T = FFIUtil.template
+
+if os.getenv("KO_IOS") == "1" then
+    ffi.cdef[[bool ko_ios_touched_within(double seconds);]]
+end
 
 -- Database definition
 local BOOKINFO_DB_VERSION = 20201210
@@ -419,7 +424,9 @@ function BookInfoManager:getDocProps(filepath)
     return bookinfo
 end
 
-function BookInfoManager:extractBookInfo(filepath, cover_specs)
+-- `pause`, if given, is called where the work can be left for a while: with no
+-- document open.
+function BookInfoManager:extractBookInfo(filepath, cover_specs, pause)
     -- This will be run in a subprocess
     -- We use a temporary directory for cre cache (that will not affect parent process),
     -- so we don't fill the main cache with books we're not actually reading
@@ -436,6 +443,7 @@ function BookInfoManager:extractBookInfo(filepath, cover_specs)
         cre.initCache(self.tmpcr3cache, 0, -- 0 = previous book caches are removed when opening a book
             true, G_reader_settings:readSetting("cre_storage_size_factor") or default_cre_storage_size_factor)
         self.cre_cache_overriden = true
+        if pause then pause() end
     end
 
     local directory, filename = util.splitFilePathName(filepath)
@@ -497,6 +505,7 @@ function BookInfoManager:extractBookInfo(filepath, cover_specs)
     local provider = ReaderUI:extendProvider(filepath, DocumentRegistry:getProvider(filepath))
     local document = DocumentRegistry:openDocument(filepath, provider)
     local loaded = true
+    local cover_bb
     if document then
         local pages
         if document.loadDocument then -- needed for crengine
@@ -527,7 +536,7 @@ function BookInfoManager:extractBookInfo(filepath, cover_specs)
                 local spec_max_cover_w = cover_specs.max_cover_w
                 local spec_max_cover_h = cover_specs.max_cover_h
                 dbrow.cover_fetched = 'Y' -- we had a try at getting a cover
-                local cover_bb = FileManagerBookInfo:getCoverImage(document)
+                cover_bb = FileManagerBookInfo:getCoverImage(document)
                 if cover_bb then
                     dbrow.has_cover = 'Y'
                     -- we should scale down the cover to our max size
@@ -542,17 +551,20 @@ function BookInfoManager:extractBookInfo(filepath, cover_specs)
                     dbrow.cover_h = cover_bb.h
                     dbrow.cover_bb_type = cover_bb:getType()
                     dbrow.cover_bb_stride = tonumber(cover_bb.stride)
-                    local cover_size = cover_bb.stride * cover_bb.h
-                    local cover_zst_ptr, cover_zst_size = zstd.zstd_compress(cover_bb.data, cover_size)
-                    dbrow.cover_bb_data = SQ3.blob(cover_zst_ptr, cover_zst_size) -- cast to blob for sqlite
-                    logger.dbg("cover for", filename, "scaled from", dbrow.cover_sizetag, "to", cover_bb.w, "x", cover_bb.h,
-                        ", compressed from", tonumber(cover_size), "to", tonumber(cover_zst_size))
-                    -- We're done with the uncompressed bb now, and the compressed one has been managed by SQLite ;)
-                    cover_bb:free()
                 end
             end
         end
         document:close()
+        if cover_bb then
+            if pause then pause() end
+            local cover_size = cover_bb.stride * cover_bb.h
+            local cover_zst_ptr, cover_zst_size = zstd.zstd_compress(cover_bb.data, cover_size)
+            dbrow.cover_bb_data = SQ3.blob(cover_zst_ptr, cover_zst_size) -- cast to blob for sqlite
+            logger.dbg("cover for", filename, "scaled from", dbrow.cover_sizetag, "to", cover_bb.w, "x", cover_bb.h,
+                ", compressed from", tonumber(cover_size), "to", tonumber(cover_zst_size))
+            -- We're done with the uncompressed bb now, and the compressed one has been managed by SQLite ;)
+            cover_bb:free()
+        end
     else
         loaded = false
     end
@@ -560,6 +572,7 @@ function BookInfoManager:extractBookInfo(filepath, cover_specs)
         dbrow.unsupported = UNSUPPORTED_REASONS.not_readable_by_engine.string
         dbrow.cover_fetched = 'Y' -- so we don't try again if we're called later if cover_specs
     end
+    self:openDbConnection() -- may have been closed during a pause
     dbrow.in_progress = 0 -- extraction completed (successful or definitive failure)
     for num, col in ipairs(BOOKINFO_COLS_SET) do
         self.set_stmt:bind1(num, dbrow[col])
@@ -679,7 +692,12 @@ function BookInfoManager:terminateBackgroundJobs()
     if self._ios_chunk_state then
         -- iOS chunked extraction in flight; flag for cancellation
         -- (the next scheduled tick will see nil state and bail out).
+        local state = self._ios_chunk_state
         self._ios_chunk_state = nil
+        -- Finish the book it's at, or it would count as a failed attempt.
+        while state.job and coroutine.status(state.job) == "suspended" do
+            coroutine.resume(state.job)
+        end
         UIManager:allowStandby()
         self:restoreCreCache()
     end
@@ -704,12 +722,24 @@ function BookInfoManager:restoreCreCache()
     end
 end
 
--- iOS: process one file per UIManager tick so the UI stays responsive
+-- iOS: do a part of a file per UIManager tick so the UI stays responsive, and
+-- nothing for a moment after a touch: the user may be scrolling
 -- (no fork available, and inline-extracting the whole batch freezes the
 -- screen for as long as it takes to do every book in the folder).
 function BookInfoManager:_iosProcessNextChunk()
     local state = self._ios_chunk_state
     if not state then return end -- terminated externally
+    if ffi.C.ko_ios_touched_within(1) then
+        UIManager:scheduleIn(0.25, function() self:_iosProcessNextChunk() end)
+        return
+    end
+    if state.job then
+        local ok, err = coroutine.resume(state.job)
+        if not ok then logger.warn("Extracting book info failed:", err) end
+        if coroutine.status(state.job) == "dead" then state.job = nil end
+        UIManager:scheduleIn(0.01, function() self:_iosProcessNextChunk() end)
+        return
+    end
     if state.idx > #state.files then
         logger.dbg("iOS BG extraction done")
         self._ios_chunk_state = nil
@@ -726,8 +756,18 @@ function BookInfoManager:_iosProcessNextChunk()
     end
     local file = state.files[state.idx]
     state.idx = state.idx + 1
-    self:extractBookInfo(file.filepath, file.cover_specs)
-    UIManager:scheduleIn(0, function() self:_iosProcessNextChunk() end)
+    state.job = coroutine.create(function()
+        -- The first book needs the engine, whose start takes longer than any book.
+        local start = time.now()
+        while require("document/credocument"):engineInitStep() do
+            if time.now() - start > time.ms(5) then
+                coroutine.yield()
+                start = time.now()
+            end
+        end
+        self:extractBookInfo(file.filepath, file.cover_specs, coroutine.yield)
+    end)
+    self:_iosProcessNextChunk()
 end
 
 function BookInfoManager:extractInBackground(files)

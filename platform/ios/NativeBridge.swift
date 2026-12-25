@@ -8,7 +8,7 @@
 // KOReader's wait for input; frontend/ui/nativebridge.lua then takes the
 // pending channels and drains each one's queue.
 
-import Foundation
+import UIKit
 import os
 
 private struct BridgeState {
@@ -49,4 +49,46 @@ public func ko_ios_bridge_take() -> UInt32 {
         state.posted = false
         return pending
     }
+}
+
+/// Notes when the window is touched, and leaves the touch to everyone else.
+@MainActor
+private final class TouchWatch: UIGestureRecognizer {
+    static let shared = TouchWatch(target: nil, action: nil)
+    private var isTouched = false
+    private var last: TimeInterval = -1000
+
+    func touched(within seconds: TimeInterval) -> Bool {
+        if view == nil {
+            cancelsTouchesInView = false
+            delaysTouchesEnded = false
+            ko_ios_main_window()?.addGestureRecognizer(self)
+        }
+        return isTouched || ProcessInfo.processInfo.systemUptime - last < seconds
+    }
+
+    // A scroll view that recognizes its own gesture doesn't end this one.
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { isTouched = true }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { ended(event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { ended(event) }
+
+    private func ended(_ event: UIEvent) {
+        last = ProcessInfo.processInfo.systemUptime
+        let left = event.allTouches?.contains { $0.phase != .ended && $0.phase != .cancelled } ?? false
+        if !left { state = .failed }
+    }
+
+    override func reset() {
+        isTouched = false
+    }
+}
+
+/// Whether the screen is being touched or was in the last `seconds`, when work
+/// that holds up the app should wait.
+@_cdecl("ko_ios_touched_within")
+public func ko_ios_touched_within(_ seconds: Double) -> Bool {
+    MainActor.assumeIsolated { TouchWatch.shared.touched(within: seconds) }
 }

@@ -99,68 +99,100 @@ function CreDocument.cacheInit()
         G_reader_settings:readSetting("cre_storage_size_factor") or default_cre_storage_size_factor)
 end
 
+local function initEngine(self, pause)
+    cre = require("libs/libkoreader-cre")
+
+    -- When forking to execute any stuff in a sub-process,
+    -- as that stuff may not care about properly closing
+    -- the document, skip cre.cpp finalizer to avoid any
+    -- assertion failure.
+    require("ffi/util").addRunInSubProcessAfterForkFunc("cre_skip_teardown", function()
+        cre.setSkipTearDown(true)
+    end)
+
+    -- initialize cache
+    CreDocument.cacheInit()
+
+    pause()
+
+    -- initialize hyph dictionaries
+    cre.initHyphDict("./data/hyph/")
+
+    if os.getenv("KO_IOS") == "1" then
+        -- iOS's own fonts include hidden ones for its interface, named with a dot.
+        local getFontFaces = cre.getFontFaces
+        cre.getFontFaces = function()
+            local faces = {}
+            for _, face in ipairs(getFontFaces()) do
+                if face:sub(1, 1) ~= "." then
+                    table.insert(faces, face)
+                end
+            end
+            return faces
+        end
+    end
+
+    pause()
+
+    -- we need to initialize the CRE font list
+    local fonts = FontList:getFontList()
+    pause()
+    for k, v in ipairs(fonts) do
+        if not v:find("/urw/") and not v:find("/nerdfonts/symbols.ttf") and not FontList:isHidden(v) then
+            local ok, err = pcall(cre.registerFont, v)
+            if not ok then
+                logger.err("failed to register crengine font:", err)
+            end
+            pause()
+        end
+    end
+    -- Make sure registered fonts have a proper entry at weight 400 and 700 when
+    -- possible, to avoid having synthesized fonts for these normal and bold weights.
+    -- This allows restoring a bit of the previous behaviour of crengine when it
+    -- wasn't handling font styles, and associated for each typeface one single
+    -- font to regular (400) and one to bold (700).
+    -- It should ensure we use real fonts (and not synthesized ones) for normal text
+    -- and bold text with the font_base_weight setting set to its default value of 0 (=400).
+    cre.regularizeRegisteredFontsWeights(true) -- true to print what modifications were made
+    pause()
+
+    -- Let our default font (even if we don't have a document) be known to crengine's FontManager
+    -- (self:setFontFace(self.default_font) would need a credocument to be loaded)
+    cre.setAsPreferredFontWithBias(self.default_font, 1 + 128*5 + 256*5)
+
+    -- Set up bias for some specific fonts
+    self:setOtherFontBiases()
+
+    engine_initialized = true
+end
+
+-- Its steps, when it was started by engineInitStep().
+local engine_init
+
 function CreDocument:engineInit()
     if not engine_initialized then
-        cre = require("libs/libkoreader-cre")
-
-        -- When forking to execute any stuff in a sub-process,
-        -- as that stuff may not care about properly closing
-        -- the document, skip cre.cpp finalizer to avoid any
-        -- assertion failure.
-        require("ffi/util").addRunInSubProcessAfterForkFunc("cre_skip_teardown", function()
-            cre.setSkipTearDown(true)
-        end)
-
-        -- initialize cache
-        CreDocument.cacheInit()
-
-        -- initialize hyph dictionaries
-        cre.initHyphDict("./data/hyph/")
-
-        if os.getenv("KO_IOS") == "1" then
-            -- iOS's own fonts include hidden ones for its interface, named with a dot.
-            local getFontFaces = cre.getFontFaces
-            cre.getFontFaces = function()
-                local faces = {}
-                for _, face in ipairs(getFontFaces()) do
-                    if face:sub(1, 1) ~= "." then
-                        table.insert(faces, face)
-                    end
-                end
-                return faces
-            end
+        if engine_init then
+            repeat until not self:engineInitStep()
+        else
+            initEngine(self, function() end)
         end
-
-        -- we need to initialize the CRE font list
-        local fonts = FontList:getFontList()
-        for k, v in ipairs(fonts) do
-            if not v:find("/urw/") and not v:find("/nerdfonts/symbols.ttf") and not FontList:isHidden(v) then
-                local ok, err = pcall(cre.registerFont, v)
-                if not ok then
-                    logger.err("failed to register crengine font:", err)
-                end
-            end
-        end
-        -- Make sure registered fonts have a proper entry at weight 400 and 700 when
-        -- possible, to avoid having synthesized fonts for these normal and bold weights.
-        -- This allows restoring a bit of the previous behaviour of crengine when it
-        -- wasn't handling font styles, and associated for each typeface one single
-        -- font to regular (400) and one to bold (700).
-        -- It should ensure we use real fonts (and not synthesized ones) for normal text
-        -- and bold text with the font_base_weight setting set to its default value of 0 (=400).
-        cre.regularizeRegisteredFontsWeights(true) -- true to print what modifications were made
-
-        -- Let our default font (even if we don't have a document) be known to crengine's FontManager
-        -- (self:setFontFace(self.default_font) would need a credocument to be loaded)
-        cre.setAsPreferredFontWithBias(self.default_font, 1 + 128*5 + 256*5)
-
-        -- Set up bias for some specific fonts
-        self:setOtherFontBiases()
-
-        engine_initialized = true
     end
 
     return cre
+end
+
+--- Does a little of engineInit(), which registers every font and holds up the
+-- app for long, and returns whether there's more. Whatever needs the engine
+-- in the meantime does the rest.
+function CreDocument:engineInitStep()
+    if engine_initialized then return false end
+    engine_init = engine_init or coroutine.create(initEngine)
+    local ok, err = coroutine.resume(engine_init, self, coroutine.yield)
+    if not ok then
+        engine_init = nil
+        error(err)
+    end
+    return not engine_initialized
 end
 
 function CreDocument:init()
@@ -365,6 +397,7 @@ function CreDocument:close()
             self.buffer:free()
             self.buffer = nil
         end
+        if self._dropPagesAhead then self._dropPagesAhead() end
 
         -- Only exists if the call cache is enabled
         --[[
@@ -844,6 +877,15 @@ function CreDocument:drawCurrentView(target, x, y, rect, pos)
     -- We also honor the current smooth scaling setting,
     -- as well as the global SW dithering setting.
 
+    self:drawCurrentViewToBuffer()
+
+    --start = time.now()
+    target:blitFrom(self.buffer, x, y, 0, 0, rect.w, rect.h)
+    --end_time = time.now()
+    --print(string.format("CreDocument:drawCurrentView: Blitting took  %9.3f ms", time.to_ms(end_time - start_time))
+end
+
+function CreDocument:drawCurrentViewToBuffer()
     --local start_time = time.now()
     -- On iOS, colored text gets inverted with the page: keeping its color
     -- would leave the usual navy links unreadable on a dark background.
@@ -853,11 +895,6 @@ function CreDocument:drawCurrentView(target, x, y, rect, pos)
         self._document:drawCurrentPage(self.buffer, self.render_color, Screen.night_mode and self._nightmode_images, self._smooth_scaling, Screen.sw_dithering, keep_text_colors)
     --local end_time = time.now()
     --print(string.format("CreDocument:drawCurrentView: Rendering took %9.3f ms", time.to_ms(end_time - start_time))
-
-    --start = time.now()
-    target:blitFrom(self.buffer, x, y, 0, 0, rect.w, rect.h)
-    --end_time = time.now()
-    --print(string.format("CreDocument:drawCurrentView: Blitting took  %9.3f ms", time.to_ms(end_time - start_time))
 end
 
 function CreDocument:drawCurrentViewByPos(target, x, y, rect, pos)
@@ -1701,6 +1738,16 @@ function CreDocument:setupCallCache()
     -- So, we define our helpers (self._callCache*) as functions and not methods:
     -- no 'self' as first argument, use 'self.' and not 'self:' when calling them.
 
+    -- Pages drawn before they're shown (see drawPageAhead below): tag -> buffer
+    -- and image statistics. Whatever outdates the current buffer outdates them.
+    self._pages_ahead = {}
+    self._dropPagesAhead = function()
+        for tag, page in pairs(self._pages_ahead) do
+            page.buffer:free()
+            self._pages_ahead[tag] = nil
+        end
+    end
+
     -- reset full cache
     self._callCacheReset = function()
         -- "Global" cache, a simple key, value store for *this* document
@@ -1717,6 +1764,7 @@ function CreDocument:setupCallCache()
         self._tag_call_cache = nil
         -- Stores the key for said current tag
         self._current_call_cache_tag = nil
+        self._dropPagesAhead()
     end
     --[[
     --- @note: If explicitly destroying the references to the caches is necessary to get their content collected by the GC,
@@ -1996,6 +2044,7 @@ function CreDocument:setupCallCache()
                 self[name] = function(...)
                     if do_log then logger.dbg("callCache:", name, "resetting buffer") end
                     self._callCacheSet("current_buffer_tag", nil)
+                    self._dropPagesAhead()
                     return func(...)
                 end
             elseif set_tag then
@@ -2078,7 +2127,32 @@ function CreDocument:setupCallCache()
             do_draw = true
         end
         local starttime = now()
-        if do_draw then
+        local ahead = do_draw and current_tag and this._pages_ahead[current_tag]
+        if ahead and ahead.buffer.w == rect.w and ahead.buffer.h == rect.h and ahead.night_mode == Screen.night_mode then
+            if do_log then logger.dbg("callCache: ---------- drawCurrentView: drawn ahead") end
+            this._pages_ahead[current_tag] = nil
+            if this.buffer then
+                if current_buffer_tag and this.buffer.w == rect.w and this.buffer.h == rect.h then
+                    -- The page we leave is likely to be the next one to go back to.
+                    if this._pages_ahead[current_buffer_tag] then
+                        this._pages_ahead[current_buffer_tag].buffer:free()
+                    end
+                    this._pages_ahead[current_buffer_tag] = {
+                        buffer = this.buffer,
+                        images_count = this._drawn_images_count,
+                        images_ratio = this._drawn_images_surface_ratio,
+                        night_mode = Screen.night_mode,
+                    }
+                else
+                    this.buffer:free()
+                end
+            end
+            this.buffer = ahead.buffer
+            this._drawn_images_count, this._drawn_images_surface_ratio = ahead.images_count, ahead.images_ratio
+            this._callCacheSet("current_buffer_tag", current_tag)
+            target:blitFrom(this.buffer, x, y, 0, 0, rect.w, rect.h)
+            addStatHit("drawCurrentView", starttime)
+        elseif do_draw then
             if do_log then logger.dbg("callCache: ########## drawCurrentView: full draw") end
             CreDocument.drawCurrentView(this, target, x, y, rect, pos)
             addStatMiss("drawCurrentView", starttime)
@@ -2088,6 +2162,46 @@ function CreDocument:setupCallCache()
             target:blitFrom(this.buffer, x, y, 0, 0, rect.w, rect.h)
             addStatHit("drawCurrentView", starttime)
         end
+    end
+    -- Draws a page near the current one now, so that turning to it only has to
+    -- copy it. `keep` lists the pages worth keeping; others are freed.
+    -- Returns whether it had to draw.
+    self.drawPageAhead = function(this, page, keep)
+        local current_buffer_tag = this._callCacheGet("current_buffer_tag")
+        -- Only from a settled page, drawn the way the next one would be.
+        if not this.buffer or not current_buffer_tag or current_buffer_tag ~= this._callCacheGetCurrentTag() then
+            return false
+        end
+        local tags = {}
+        for _, p in ipairs(keep) do tags["page" .. p] = true end
+        for tag, ahead in pairs(this._pages_ahead) do
+            if not tags[tag] then
+                ahead.buffer:free()
+                this._pages_ahead[tag] = nil
+            end
+        end
+        local tag = "page" .. page
+        if tag == current_buffer_tag or this._pages_ahead[tag] then return false end
+        -- Draw with crengine itself, without telling the cache or anyone else.
+        local current = this._document:getCurrentPage()
+        local bb, count, ratio = this.buffer, this._drawn_images_count, this._drawn_images_surface_ratio
+        local ahead = Blitbuffer.new(bb.w, bb.h, bb:getType())
+        this._document:gotoPage(page)
+        this.buffer = ahead
+        local ok, err = pcall(CreDocument.drawCurrentViewToBuffer, this)
+        this._pages_ahead[tag] = {
+            buffer = ahead,
+            images_count = this._drawn_images_count,
+            images_ratio = this._drawn_images_surface_ratio,
+            night_mode = Screen.night_mode,
+        }
+        this.buffer, this._drawn_images_count, this._drawn_images_surface_ratio = bb, count, ratio
+        this._document:gotoPage(current)
+        if not ok then
+            this._dropPagesAhead()
+            error(err, 0)
+        end
+        return true
     end
     -- Dump statistics on close
     if do_stats then
