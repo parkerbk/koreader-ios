@@ -357,6 +357,15 @@ run on the simulator, where background speech, page catch-up, and resuming
 after a kill all work. Still to try on a device: the locked screen, Lock Screen
 controls, calls and headphone removal. PDFs aren't started.
 
+Read along (2026-12-24): the word being spoken is marked within its sentence, for
+the system voices (`willSpeakRange`); Kokoro doesn't say where it is, so it marks
+sentences. `spokenwords.lua` finds the page's words in the cleaned text the voice
+was given (tests in `spec/unit/spokenwords_spec.lua`). The marks are painted by the
+plugin, since crengine's selection moves whenever text is read ahead. A sentence
+ends where its paragraph or heading does. The page turns at the word that starts
+the next one. Starts from the headphones button in the reader's bottom bar, or
+"Read from here" in the selection menu.
+
 Scope:
 
 - Reflowable books (crengine) first. PDFs follow where they have a text layer.

@@ -36,6 +36,10 @@ local ACTION_MENU = 6
 local ACTION_GOTO_PROGRESS = 7
 local ACTION_DISMISSED = 8
 local ACTION_GOTO_PAGE = 9
+local ACTION_READ_ALOUD = 10
+
+-- What the read aloud button does, by the state of the voice (see ios_tts.m).
+local READ_ALOUD = { [0] = "start", [1] = "pause", [2] = "resume" }
 
 -- A tap in this part of the page shows the bars (as ratios of the screen).
 local CENTER = { x = 1/3, y = 1/4, w = 1/3, h = 1/2 }
@@ -141,6 +145,7 @@ function ReaderNativeBars:update()
         time_left = self:timeLeftText(pageno),
         bookmarked = ui.view.dogear_visible and true or false,
         night = G_reader_settings:isTrue("night_mode"),
+        read_aloud = ui.rolling and ui.readaloud and READ_ALOUD[ui.readaloud:getState()],
     }
     ffi.C.ko_ios_bars_update(json.encode(snapshot))
 end
@@ -226,6 +231,8 @@ function ReaderNativeBars:handleAction(action, value)
         ui:handleEvent(Event:new("GotoPercent", value * 100))
     elseif action == ACTION_GOTO_PAGE then
         ui:handleEvent(Event:new("ShowGotoDialog"))
+    elseif action == ACTION_READ_ALOUD then
+        ui:handleEvent(Event:new("ToggleReadAloud"))
     end
 end
 

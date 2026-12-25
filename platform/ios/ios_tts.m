@@ -13,6 +13,9 @@
 #include "ios_kokoro.h"
 
 UIWindow *ko_ios_main_window(void);
+void ko_ios_bridge_notify(uint32_t channel);
+
+#define KO_BRIDGE_SPEECH 512 /* as in nativebridge.lua */
 
 typedef enum {
     KO_TTS_IDLE = 0,
@@ -43,6 +46,10 @@ static NSString *const KOTTSKokoroPrefix = @"kokoro:";
 static volatile ko_tts_state_t g_state = KO_TTS_IDLE;
 static volatile int g_current_id = 0;
 static volatile bool g_foreground = true;
+/* The word being spoken, in the text of the item with that id; 0 for none. */
+static volatile int g_word_id = 0;
+static volatile int g_word_location = 0;
+static volatile int g_word_length = 0;
 
 static AVSpeechSynthesizer *g_synth = nil;
 static id g_tts_delegate = nil;
@@ -64,6 +71,8 @@ static NSString *g_title = nil;
 static NSString *g_author = nil;
 static UIVisualEffectView *g_bar = nil;
 static UIButton *g_play_button = nil;
+/* The reader's own bars are up, where this one would be in the way. */
+static bool g_bar_covered = false;
 
 static void ko_tts_speak_current(void);
 static void ko_tts_pause(void);
@@ -153,20 +162,26 @@ static void ko_tts_create_bar(void) {
         [buttons.bottomAnchor constraintEqualToAnchor:g_bar.contentView.bottomAnchor],
         [g_bar.heightAnchor constraintEqualToConstant:52],
         [g_bar.centerXAnchor constraintEqualToAnchor:safe.centerXAnchor],
-        [g_bar.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-36],
+        /* In the page's bottom margin, so it isn't over the words being read. */
+        [g_bar.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-16],
     ]];
 }
 
 static void ko_tts_update_bar(void) {
-    if (!g_bar && g_state != KO_TTS_IDLE) {
+    if (!g_bar && g_state != KO_TTS_IDLE && !g_bar_covered) {
         ko_tts_create_bar();
     }
-    g_bar.hidden = g_state == KO_TTS_IDLE;
+    g_bar.hidden = g_state == KO_TTS_IDLE || g_bar_covered;
     [g_bar.superview bringSubviewToFront:g_bar];
     BOOL speaking = g_state == KO_TTS_SPEAKING;
     [g_play_button setImage:[UIImage systemImageNamed:speaking ? @"pause.fill" : @"play.fill"]
                    forState:UIControlStateNormal];
     g_play_button.accessibilityLabel = speaking ? @"Pause" : @"Resume";
+}
+
+void ko_tts_set_bar_covered(bool covered) {
+    g_bar_covered = covered;
+    ko_tts_update_bar();
 }
 
 static void ko_tts_update_now_playing(void) {
@@ -206,6 +221,7 @@ static bool ko_tts_begin_current(void) {
     }
     g_waiting_for_text = false;
     KOSpeechItem *item = g_queue[g_index];
+    g_word_id = 0;
     g_current_id = item.itemId;
     ko_tts_save_position(item);
     return true;
@@ -275,6 +291,7 @@ static void ko_tts_stop(void) {
     [g_queue removeAllObjects];
     g_index = 0;
     g_current_id = 0;
+    g_word_id = 0;
     g_queue_complete = false;
     g_waiting_for_text = false;
     g_resume_after_interruption = false;
@@ -319,6 +336,20 @@ void ko_tts_kokoro_failed(void) {
     }
     g_index++;
     ko_tts_speak_current();
+}
+
+- (void)speechSynthesizer:(AVSpeechSynthesizer *)synthesizer
+    willSpeakRangeOfSpeechString:(NSRange)range
+                       utterance:(AVSpeechUtterance *)utterance {
+    if (utterance != g_utterance || range.location == NSNotFound) {
+        return;
+    }
+    g_word_location = (int)range.location;
+    g_word_length = (int)range.length;
+    g_word_id = g_current_id;
+    if (g_foreground) {
+        ko_ios_bridge_notify(KO_BRIDGE_SPEECH);
+    }
 }
 
 - (void)interrupted:(NSNotification *)note {
@@ -495,6 +526,8 @@ void ko_ios_tts_start(void) {
                      options:0
                        error:nil];
         [session setActive:YES error:nil];
+        /* A stop just before this one has only now run. */
+        g_state = KO_TTS_SPEAKING;
         ko_tts_update_now_playing();
         ko_tts_speak_current();
     });
@@ -514,12 +547,22 @@ void ko_ios_tts_seek(int delta) {
 
 void ko_ios_tts_stop(void) {
     g_state = KO_TTS_IDLE;
+    g_current_id = 0;
+    g_word_id = 0;
     dispatch_async(dispatch_get_main_queue(), ^{ ko_tts_stop(); });
 }
 
 int ko_ios_tts_poll(int *current_id) {
     *current_id = g_current_id;
     return g_state;
+}
+
+/* Where the voice is in the text of the item whose id is returned, in UTF-16
+ * units, or 0 if it hasn't said. */
+int ko_ios_tts_word(int *location, int *length) {
+    *location = g_word_location;
+    *length = g_word_length;
+    return g_word_id;
 }
 
 int ko_ios_tts_is_foreground(void) {

@@ -29,6 +29,7 @@ local NativeBridge = {
     RICH = 64,  -- RichSheet.swift: footnotes, Wikipedia results
     SCREEN = 128, -- NativeScreen.swift: appearance, library, iCloud, statistics
     SYSTEM = 256, -- SystemAppearance in AppearanceSheet.swift: iOS went light or dark
+    SPEECH = 512, -- ios_tts.m: the voice is at another word
 
     handlers = {}, -- channel -> { [fn] = true }
     stack_watchers = {}, -- fn -> true

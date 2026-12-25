@@ -24,6 +24,7 @@ private enum BarAction: Int32 {
     case gotoProgress = 7
     case dismissed = 8
     case gotoPage = 9
+    case readAloud = 10
 }
 
 /// nativebridge.lua's channel for the bars.
@@ -44,6 +45,28 @@ private struct Snapshot: Decodable {
     var time_left: String?
     var bookmarked: Bool?
     var night: Bool?
+    var read_aloud: ReadAloudAction?
+}
+
+/// What the read aloud button does next.
+private enum ReadAloudAction: String, Decodable {
+    case start, pause, resume
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .start: "Read Aloud"
+        case .pause: "Pause Reading Aloud"
+        case .resume: "Resume Reading Aloud"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .start: "headphones"
+        case .pause: "pause.fill"
+        case .resume: "play.fill"
+        }
+    }
 }
 
 @MainActor @Observable
@@ -56,6 +79,8 @@ final class ReaderBarsModel {
     var timeLeft = ""
     var bookmarked = false
     var night = false
+    /// Nil when the book can't be read aloud.
+    fileprivate var readAloud: ReadAloudAction?
 
     fileprivate func apply(_ snapshot: Snapshot) {
         title = snapshot.title ?? ""
@@ -65,6 +90,7 @@ final class ReaderBarsModel {
         timeLeft = snapshot.time_left ?? ""
         bookmarked = snapshot.bookmarked ?? false
         night = snapshot.night ?? false
+        readAloud = snapshot.read_aloud
         matchWindow(toNight: night)
     }
 }
@@ -103,6 +129,7 @@ private final class ReaderBarsHost {
     func setVisible(_ visible: Bool) {
         guard visible != model.visible else { return }
         hideGeneration += 1
+        ko_tts_set_bar_covered(visible)
         if visible {
             guard let view = install() else { return }
             view.superview?.bringSubviewToFront(view)
@@ -192,10 +219,23 @@ private struct ProgressPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if !model.chapter.isEmpty {
+            HStack {
                 Text(model.chapter)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
+                Spacer(minLength: 12)
+                if let readAloud = model.readAloud {
+                    Button {
+                        ReaderBarsHost.shared.dismiss(then: .readAloud)
+                    } label: {
+                        Label(readAloud.title, systemImage: readAloud.symbol)
+                            .labelStyle(.iconOnly)
+                            .font(.title3)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             Slider(
                 value: Binding(

@@ -4,7 +4,8 @@ system voices or the downloadable Kokoro ones.
 
 Lua only prepares the text: it walks the book by sentence and queues well ahead
 of the voice, so that speech carries on if Lua stops running in the background.
-Polling then follows along when it can, marking the sentence and turning pages.
+It then follows along when it can, marking the sentence and the word and turning
+pages. The system voices tell which word they're at; Kokoro doesn't.
 ]]
 
 if os.getenv("KO_IOS") ~= "1" then
@@ -13,13 +14,17 @@ end
 
 local ConfirmBox = require("ui/widget/confirmbox")
 local Dispatcher = require("dispatcher")
+local Blitbuffer = require("ffi/blitbuffer")
 local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
+local NativeBridge = require("ui/nativebridge")
+local SpokenWords = require("spokenwords")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ffi = require("ffi")
 local json = require("json")
 local logger = require("logger")
+local util = require("util")
 local _ = require("gettext")
 
 ffi.cdef[[
@@ -33,6 +38,7 @@ ffi.cdef[[
     void ko_ios_tts_resume(void);
     void ko_ios_tts_stop(void);
     int ko_ios_tts_poll(int *current_id);
+    int ko_ios_tts_word(int *location, int *length);
     int ko_ios_tts_is_foreground(void);
     void ko_ios_tts_list_voices(char *out, size_t cap);
     void ko_ios_tts_saved_position(const char *book, char *out, size_t cap);
@@ -49,6 +55,8 @@ local POLL_INTERVAL = 0.25
 local SENTENCES_AHEAD = 600
 local SENTENCES_PER_TICK = 30
 local MAX_WORDS_PER_SENTENCE = 80
+local SENTENCE_SHADE = 0.12
+local WORD_COLOR = Blitbuffer.colorFromName("yellow")
 local SPEEDS = { 0.75, 1, 1.25, 1.5, 1.75, 2 }
 local VOICES_BUFFER_SIZE = 256 * 1024
 local POSITION_BUFFER_SIZE = 4096
@@ -68,23 +76,6 @@ for word in ("mr mrs ms dr prof st sr jr vs etc inc ltd no fig e.g i.e"):gmatch(
     ABBREVIATIONS[word] = true
 end
 
--- Marks that voices can say by name, especially alone at the end of a sentence.
-local SILENT_MARKS = { "“", "”", "„", "‟", "«", "»", "‹", "›", "\"", "‘", "*", "_", "#", "~", "|", "➔", "→" }
-local PAUSE_MARKS = { "—", "–" }
-
---- Leaves only what should be heard. A right single quote stays as an
--- apostrophe, which it is far more often than not.
-local function cleanText(text)
-    for _i, mark in ipairs(SILENT_MARKS) do
-        text = text:gsub(mark:gsub("%p", "%%%0"), " ")
-    end
-    for _i, mark in ipairs(PAUSE_MARKS) do
-        text = text:gsub(mark, ", ")
-    end
-    text = text:gsub("’%s", " "):gsub("’$", ""):gsub("’", "'")
-    return (text:gsub("%s+", " "))
-end
-
 --- AVSpeech's rate is 0.5 at normal speed, and past that it speeds up quickly.
 local function speedToRate(speed)
     if speed <= 1 then
@@ -102,9 +93,26 @@ function ReadAloud:init()
     if not self.ui.rolling then
         return
     end
+    self.sentences = {}
     self.current_id = ffi.new("int[1]")
+    self.word_location = ffi.new("int[1]")
+    self.word_length = ffi.new("int[1]")
+    self.poll_func = function() self:poll() end
+    self.word_func = function() if self:getState() ~= STATE_IDLE then self:follow() end end
     self:onDispatcherRegisterActions()
     self.ui.menu:registerToMainMenu(self)
+    self.view:registerViewModule("readaloud", self)
+    self.ui.highlight:addToHighlightDialog("03_read_aloud", function(highlight)
+        return {
+            text = _("Read from here"),
+            callback = function()
+                local selected = util.tableDeepCopy(highlight.selected_text)
+                highlight:onClose()
+                local is_ordered = self.ui.document:compareXPointers(selected.pos0, selected.pos1) ~= -1
+                self:start(is_ordered and selected.pos0 or selected.pos1)
+            end,
+        }
+    end)
 end
 
 function ReadAloud:onDispatcherRegisterActions()
@@ -117,8 +125,8 @@ function ReadAloud:getState()
 end
 
 --- Whether a gap between two words ends a sentence.
-function ReadAloud:endsSentence(gap, word_start, word_end)
-    if gap:find("\n", 1, true) then
+function ReadAloud:endsSentence(gap, word_start, word_end, next_word)
+    if gap:find("\n", 1, true) or SpokenWords.getBlock(word_end) ~= SpokenWords.getBlock(next_word) then
         return true
     end
     -- The space matters: it tells the end of a sentence from "3.14".
@@ -156,7 +164,7 @@ function ReadAloud:nextSentence()
         self.cursor = next_word
         -- Past the next word's first letter, or a paragraph break doesn't show.
         local gap = document:getTextFromXPointers(word_end, document:getNextVisibleChar(next_word), false) or ""
-        if self:endsSentence(gap, word_start, word_end) then
+        if self:endsSentence(gap, word_start, word_end, next_word) then
             break
         end
         word_start = next_word
@@ -178,9 +186,9 @@ function ReadAloud:fillQueue()
             break
         end
         local text, xp0, xp1 = self:nextSentence()
-        text = text and cleanText(text)
+        text = text and SpokenWords.clean(text)
         if text and text:find("[%w\128-\255]") then
-            table.insert(self.sentences, { xp0 = xp0, xp1 = xp1 })
+            table.insert(self.sentences, { xp0 = xp0, xp1 = xp1, text = text })
             ffi.C.ko_ios_tts_enqueue(#self.sentences, text, xp0)
             ahead = ahead + 1
         end
@@ -191,51 +199,122 @@ function ReadAloud:fillQueue()
     end
 end
 
+--- Paints the marks, as a module of the reader's view. The page's own selection
+-- won't do: reading more of the book's text moves it.
+function ReadAloud:paintTo(bb, x, y)
+    if not self.marked then return end
+    local document = self.ui.document
+    local sentence = self.sentences[self.shown_id]
+    local size = self.view.dimen
+    for _i, box in ipairs(document:getScreenBoxesFromPositions(sentence.xp0, sentence.xp1, true)) do
+        if box.w > 0 and box.y >= 0 and box.y + box.h <= size.h then
+            bb:darkenRect(x + box.x, y + box.y, box.w, box.h, SENTENCE_SHADE)
+        end
+    end
+    if not self.word then return end
+    for _i, box in ipairs(document:getScreenBoxesFromPositions(self.word.xp0, self.word.xp1, true)) do
+        if box.w > 0 and box.y >= 0 and box.y + box.h <= size.h then
+            self.view:drawHighlightRect(bb, x, y, box, "lighten", WORD_COLOR)
+        end
+    end
+end
+
 function ReadAloud:clearMark()
     if self.marked then
         self.marked = false
-        self.ui.document:clearSelection()
         UIManager:setDirty(self.view.dialog, "ui")
     end
 end
 
---- Marks the sentence being spoken, turning the page if speech has left it.
--- If the reader has gone elsewhere in the book, they're left there.
-function ReadAloud:showSentence(sentence, force_page)
+--- Turns to where the voice is, unless the reader has gone elsewhere in the
+-- book: they're left there. Returns whether it's on the page.
+function ReadAloud:followTo(xp, force_page)
     local document = self.ui.document
-    local was_on_page = self.last_sentence == nil
-        or document:isXPointerInCurrentPage(self.last_sentence.xp0)
-    self.last_sentence = sentence
-    if not document:isXPointerInCurrentPage(sentence.xp0) then
-        if not (was_on_page or force_page) then
-            self:clearMark()
-            return
-        end
-        self.ui:handleEvent(Event:new("GotoXPointer", sentence.xp0))
+    local was_on_page = self.last_xp == nil or document:isXPointerInCurrentPage(self.last_xp)
+    self.last_xp = xp
+    if document:isXPointerInCurrentPage(xp) then return true end
+    if not (was_on_page or force_page) then return false end
+    self.ui:handleEvent(Event:new("GotoXPointer", xp))
+    return true
+end
+
+--- Finds the page's words in what the voice was given for a sentence.
+function ReadAloud:findWords(sentence)
+    local document = self.ui.document
+    local places, texts = {}, {}
+    local word_start = sentence.xp0
+    for _i = 1, MAX_WORDS_PER_SENTENCE do
+        local word_end = word_start and document:getNextVisibleWordEnd(word_start)
+        if not word_end then break end
+        table.insert(places, { xp0 = word_start, xp1 = word_end })
+        table.insert(texts, document:getTextFromXPointers(word_start, word_end, false) or "")
+        if document:compareXPointers(word_end, sentence.xp1) ~= 1 then break end
+        word_start = document:getNextVisibleWordStart(word_end)
     end
-    document:clearSelection()
-    document:getTextFromXPointers(sentence.xp0, sentence.xp1, true)
-    self.marked = true
-    UIManager:setDirty(self.view.dialog, "ui")
+    sentence.words = places
+    sentence.found = SpokenWords.locate(sentence.text, texts)
+end
+
+--- Marks what is being spoken: the sentence, and the word when the voice tells.
+function ReadAloud:follow()
+    self:getState()
+    local id = self.current_id[0]
+    local sentence = self.sentences[id]
+    if ffi.C.ko_ios_tts_is_foreground() == 0 then
+        self.was_backgrounded = true
+        return
+    elseif not sentence then
+        return
+    end
+    local is_changed = false
+    if id ~= self.shown_id then
+        self.shown_id = id
+        self.word = nil
+        self.marked = self:followTo(sentence.xp0, self.was_backgrounded)
+        self.was_backgrounded = false
+        is_changed = true
+    end
+    if ffi.C.ko_ios_tts_word(self.word_location, self.word_length) == id then
+        if not sentence.found then self:findWords(sentence) end
+        local first, last = SpokenWords.at(sentence.found, self.word_location[0], self.word_length[0])
+        if first and not (self.word and self.word.first == first and self.word.last == last) then
+            self.word = {
+                first = first, last = last,
+                xp0 = sentence.words[first].xp0, xp1 = sentence.words[last].xp1,
+            }
+            self.marked = self:followTo(self.word.xp0)
+            is_changed = true
+        end
+    end
+    if is_changed then
+        UIManager:setDirty(self.view.dialog, "ui")
+    end
 end
 
 function ReadAloud:poll()
-    local state = self:getState()
-    if state == STATE_IDLE then
-        self:clearMark()
-        self.polling = false
+    if self:getState() == STATE_IDLE then
+        self:stopFollowing()
         return
     end
     self:fillQueue()
-    local id = self.current_id[0]
-    if ffi.C.ko_ios_tts_is_foreground() == 0 then
-        self.was_backgrounded = true
-    elseif id ~= self.shown_id and self.sentences[id] then
-        self.shown_id = id
-        self:showSentence(self.sentences[id], self.was_backgrounded)
-        self.was_backgrounded = false
-    end
+    self:follow()
     UIManager:scheduleIn(POLL_INTERVAL, self.poll_func)
+end
+
+function ReadAloud:startFollowing()
+    if self.polling then return end
+    self.polling = true
+    UIManager:scheduleIn(POLL_INTERVAL, self.poll_func)
+    NativeBridge:on(NativeBridge.SPEECH, self.word_func)
+end
+
+function ReadAloud:stopFollowing()
+    if self.polling then
+        self.polling = false
+        UIManager:unschedule(self.poll_func)
+        NativeBridge:off(NativeBridge.SPEECH, self.word_func)
+    end
+    self:clearMark()
 end
 
 function ReadAloud:isKokoroLanguage()
@@ -261,13 +340,17 @@ function ReadAloud:applySpeed()
     ffi.C.ko_ios_tts_set_rate(speedToRate(speed), speed)
 end
 
-function ReadAloud:start()
+--- Reads from the given xpointer, or the top of the page.
+function ReadAloud:start(from)
+    if self:getState() ~= STATE_IDLE then self:stop() end
     local props = self.ui.doc_props or {}
     self.sentences = {}
-    self.cursor = self.ui.document:getXPointer()
+    self.cursor = from or self.ui.document:getXPointer()
     self.queue_completed = false
     self.shown_id = nil
-    self.last_sentence = nil
+    self.last_xp = nil
+    self.word = nil
+    self.current_id[0] = 0
     self.was_backgrounded = false
     ffi.C.ko_ios_tts_configure(self.document.file, props.display_title or "", props.authors or "")
     self:applyVoice()
@@ -278,20 +361,12 @@ function ReadAloud:start()
         return
     end
     ffi.C.ko_ios_tts_start()
-    if not self.polling then
-        self.polling = true
-        self.poll_func = self.poll_func or function() self:poll() end
-        UIManager:scheduleIn(POLL_INTERVAL, self.poll_func)
-    end
+    self:startFollowing()
 end
 
 function ReadAloud:stop()
     ffi.C.ko_ios_tts_stop()
-    if self.polling then
-        UIManager:unschedule(self.poll_func)
-        self.polling = false
-    end
-    self:clearMark()
+    self:stopFollowing()
 end
 
 function ReadAloud:onToggleReadAloud()
