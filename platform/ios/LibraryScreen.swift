@@ -58,6 +58,18 @@ struct LibraryBook: Decodable, Identifiable, Hashable {
     }
 }
 
+extension [LibraryBook] {
+    /// Sorted by a key worked out once for each book, not for every two books compared. Books with equal keys keep their order.
+    func sorted<Key>(on key: (LibraryBook) -> Key, _ inOrder: (Key, Key) -> Bool) -> [LibraryBook] {
+        let keys = map(key)
+        return indices.sorted { inOrder(keys[$0], keys[$1]) }.map { self[$0] }
+    }
+
+    func sortedByTitle() -> [LibraryBook] {
+        sorted(on: \.sortTitle) { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+}
+
 struct LibraryCollection: Decodable, Identifiable, Hashable {
     let name: String
     let title: String
@@ -216,9 +228,9 @@ final class LibraryModel {
     }
 
     private func regroup() {
-        books = byPath.values.sorted {
-            $0.sortTitle.localizedStandardCompare($1.sortTitle) == .orderedAscending
-        }
+        // From the order they were in: only new and renamed books move, and two with the same title don't swap.
+        var added = byPath
+        books = (books.compactMap { added.removeValue(forKey: $0.path) } + added.values.sorted { $0.path < $1.path }).sortedByTitle()
         reading = books
             .filter { $0.opened != nil && $0.status != .complete && $0.status != .abandoned }
             .sorted { ($0.opened ?? 0) > ($1.opened ?? 0) }
@@ -1138,11 +1150,11 @@ private struct BooksView: View {
         if filter != .all { books = books.filter { $0.status.rawValue == filter.rawValue } }
         switch sort.wrappedValue {
         case .shelf: break
-        case .title: books.sort { $0.sortTitle.localizedStandardCompare($1.sortTitle) == .orderedAscending }
+        case .title: if source != .all { books = books.sortedByTitle() }
         case .recent: books.sort { ($0.opened ?? 0, $0.added) > ($1.opened ?? 0, $1.added) }
         case .added: books.sort { $0.added > $1.added }
         case .author:
-            books.sort { ($0.author ?? "\u{10FFFF}").localizedStandardCompare($1.author ?? "\u{10FFFF}") == .orderedAscending }
+            books = books.sorted(on: { $0.author ?? "\u{10FFFF}" }) { $0.localizedStandardCompare($1) == .orderedAscending }
         case .series:
             books.sort {
                 let order = ($0.series ?? "\u{10FFFF}").localizedStandardCompare($1.series ?? "\u{10FFFF}")
