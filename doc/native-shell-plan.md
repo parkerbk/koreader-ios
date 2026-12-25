@@ -551,6 +551,18 @@ After a change of font or size, KOReader lays out only the pages it shows, and
 the whole book once nobody has touched it for a few seconds. On other devices a
 second process does that; iOS has none, so the book reloads in place.
 
+## Subprocesses that wait for a server
+
+iOS has no `fork()`, so KOReader's subprocesses run inside the app, and one that
+waited for a server froze it: Readest's sync did so for up to 10 seconds, a few
+seconds after a page turn. `frontend/device/sdl/iossubprocess.lua` now runs each
+as a coroutine, and `platform/ios/BackgroundHTTP.swift` makes its HTTPS requests
+while the app goes on. With a server that took 4 seconds, the same syncs froze
+the app for 16 seconds in 26 before, and not at all after.
+
+Still in the way of the app: requests a plugin makes outside a subprocess, plain
+HTTP ones, and work without a network such as reading covers.
+
 ## Night mode and sheets
 
 `matchWindow(toNight:)` gives the app's window the page's style, so that sheets,

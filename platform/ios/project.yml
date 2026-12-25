@@ -96,6 +96,8 @@ targets:
         type: file
       - path: platform/ios/CloudStore.swift
         type: file
+      - path: platform/ios/BackgroundHTTP.swift
+        type: file
       - path: platform/ios/NoticeBanner.swift
         type: file
       - path: platform/ios/LibraryScreen.swift

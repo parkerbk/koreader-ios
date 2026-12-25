@@ -349,42 +349,12 @@ function Device:init()
         -- below (flush on background, repaint on foreground) actually run.
         ffi.cdef[[
             void ko_ios_install_lifecycle_watch(void);
-            void ko_ios_set_inline_child(int on);
         ]]
         ffi.C.ko_ios_install_lifecycle_watch()
 
-        -- No fork() on iOS: runInSubProcess runs the child inline, in our
-        -- process. Children that end with os.exit() or ffi.C._exit() (e.g.
-        -- Readest's sync workers) would then quit the whole app without
-        -- saving anything; make both just end the child instead. See
-        -- platform/ios/ios_exit.c for the _exit side.
-        local ffiUtil = require("ffi/util")
-        local runInSubProcess = ffiUtil.runInSubProcess
-        ffiUtil.runInSubProcess = function(func, ...)
-            -- The child runs on the main thread, and most of them make
-            -- blocking network requests. In the background iOS kills an app
-            -- whose main thread doesn't answer within 30 seconds (watchdog
-            -- 0x8BADF00D), which a Readest sync did while the network was
-            -- slow. Fail like a fork would there; callers try again later.
-            if SDL.isInIOSBackground() then
-                local IOSLog = require("device/sdl/ioslog")
-                IOSLog.log("subprocess refused in the background %s", IOSLog.describe(func))
-                return false, "no subprocess in the iOS background"
-            end
-            local wrapped = function(...)
-                local IOSLog = require("device/sdl/ioslog")
-                IOSLog.log("subprocess %s", IOSLog.describe(func))
-                local os_exit = os.exit
-                os.exit = function() end -- luacheck: ignore 122
-                ffi.C.ko_ios_set_inline_child(1)
-                local ok, err = pcall(func, ...)
-                ffi.C.ko_ios_set_inline_child(0)
-                os.exit = os_exit -- luacheck: ignore 122
-                IOSLog.log("subprocess done %s", ok and "" or tostring(err))
-                if not ok then error(err, 0) end
-            end
-            return runInSubProcess(wrapped, ...)
-        end
+        -- No fork() on iOS: children run in our process.
+        local Subprocess = require("device/sdl/iossubprocess")
+        Subprocess:install(require("ffi/util"), Subprocess.getSystem(SDL.isInIOSBackground))
     end
 
     local ok, re = pcall(self.screen.setWindowIcon, self.screen, "resources/koreader.png")
