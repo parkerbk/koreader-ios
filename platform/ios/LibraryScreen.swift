@@ -212,6 +212,7 @@ final class LibraryModel {
             BookIndex.update(Array(byPath.values))
         }
         opening = nil
+        if !loading { WidgetFeed.update(reading: reading, today: today) }
     }
 
     private func regroup() {

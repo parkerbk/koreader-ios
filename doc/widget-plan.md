@@ -24,3 +24,12 @@ Planned 2026-12-25. This replaces an earlier idea, natural offline voices: the K
 ## Tests
 Writing and reading the file, missing and damaged files, a book deleted since, titles with odd characters, percent limits, links
 outside Documents refused.
+
+## Built (2026-12-25), on the branch `continue-widget`
+- `WidgetFeed.swift` in the app, `platform/ios/widget/` for the extension. `platform/ios/check-widget.sh` checks the file, limits
+  and links on the Mac. `run-simulator.sh` includes the app's side, and the shelf file was seen there.
+- **Before the first upload:** the App Group and the widget's bundle ID (`com.bparker2003.koreaderios.widgets`) don't exist yet.
+  Open the project in Xcode, choose the KOReader and KOReaderWidgets targets under Signing & Capabilities so Xcode registers both,
+  then archive once and distribute from the Organizer to make the store profiles. After that `testflight.sh` works again, and this
+  branch can go into `master`.
+- Not seen yet: the real widget on a Home or Lock Screen, and a tap on it.

@@ -104,6 +104,10 @@ targets:
         type: file
       - path: platform/ios/AppearanceSheet.swift
         type: file
+      - path: platform/ios/WidgetFeed.swift
+        type: file
+      - path: platform/ios/widget/WidgetShelf.swift
+        type: file
       - path: platform/ios/AppIcon.icon
         type: file
         buildPhase: resources
@@ -144,6 +148,7 @@ targets:
         # Quiet the noisy override of macOS-isms.
         CLANG_ENABLE_OBJC_ARC: YES
     dependencies:
+      - target: KOReaderWidgets
       - sdk: AVFoundation.framework
       - sdk: Foundation.framework
       - sdk: UIKit.framework
@@ -183,3 +188,28 @@ targets:
         basedOnDependencyAnalysis: false
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/app/reader.lua
+
+  # The Continue Reading widget. Only shares WidgetShelf.swift with the app.
+  KOReaderWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: platform/ios/widget/WidgetShelf.swift
+        type: file
+      - path: platform/ios/widget/ContinueReadingWidget.swift
+        type: file
+      - path: platform/ios/widget/KOReaderWidgets.swift
+        type: file
+    settings:
+      base:
+        PRODUCT_NAME: KOReaderWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.bparker2003.koreaderios.widgets
+        INFOPLIST_FILE: platform/ios/widget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: platform/ios/widget/KOReaderWidgets.entitlements
+        # Nothing here is looked up from Lua, unlike in the app.
+        GCC_SYMBOLS_PRIVATE_EXTERN: YES
+        DEAD_CODE_STRIPPING: YES
+        STRIP_INSTALLED_PRODUCT: YES
+    dependencies:
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework

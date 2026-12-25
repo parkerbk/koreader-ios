@@ -23,6 +23,8 @@ rm -rf "${WORK}"
 mkdir -p "${WORK}/libs"
 APP="${WORK}/KOReader.app"
 cp -R "${ARCHIVE}/Products/Applications/KOReader.app" "${APP}"
+# The widget is built for devices only.
+rm -rf "${APP}/PlugIns"
 rm -rf "${APP}/_CodeSignature" "${APP}/embedded.mobileprovision" "${APP}/KOReader"
 rsync -aL \
     --exclude '/koreader' --exclude '/libs' --exclude '/luajit' --exclude '/sdcv' \
@@ -56,7 +58,7 @@ xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios18.0-simulator -sdk "$
     -import-objc-header platform/ios/KOReader-Bridging-Header.h -I "${BUILD_DIR}/staging/include" \
     -emit-const-values-path "${WORK}/obj/swift.swiftconstvalues" \
     -Xfrontend -const-gather-protocols-file -Xfrontend "${WORK}/obj/protocols.json" \
-    -c platform/ios/*.swift -o "${WORK}/obj/swift.o"
+    -c platform/ios/*.swift platform/ios/widget/WidgetShelf.swift -o "${WORK}/obj/swift.o"
 xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -isysroot "${SDK_PATH}" \
     -fobjc-arc -O1 -g -L "${SDK_PATH}/usr/lib/swift" \
     -I "${BUILD_DIR}/staging/include" -I "${BUILD_DIR}/staging/include/luajit-2.1" \
@@ -64,13 +66,14 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios18.0-simulator -isysroo
     -framework AVFoundation -framework Foundation -framework SwiftUI -framework MediaPlayer -framework UIKit -framework CoreFoundation \
     -framework CoreGraphics -framework CoreLocation -framework CoreText -framework UniformTypeIdentifiers \
     -Wl,-headerpad_max_install_names -Wl,-rpath,@executable_path/Frameworks \
+    -Wl,-sectcreate,__TEXT,__entitlements,platform/ios/widget/KOReaderWidgets.entitlements \
     -o "${APP}/KOReader" platform/ios/ios_*.m platform/ios/ios_exit.c "${WORK}/obj/swift.o"
 install_name_tool \
     -change @rpath/libSDL3.0.dylib @rpath/SDL3.framework/SDL3 \
     -change @rpath/libluajit.dylib @rpath/luajit.framework/luajit "${APP}/KOReader"
 
 TOOLCHAIN="$(dirname "$(dirname "$(dirname "$(xcrun -f swiftc)")")")"
-ls "${PWD}"/platform/ios/*.swift > "${WORK}/obj/sources.txt"
+ls "${PWD}"/platform/ios/*.swift "${PWD}/platform/ios/widget/WidgetShelf.swift" > "${WORK}/obj/sources.txt"
 echo "${WORK}/obj/swift.swiftconstvalues" > "${WORK}/obj/constvalues.txt"
 rm -rf "${APP}/Metadata.appintents"
 xcrun appintentsmetadataprocessor --output "${APP}" --toolchain-dir "${TOOLCHAIN}" --module-name KOReader \

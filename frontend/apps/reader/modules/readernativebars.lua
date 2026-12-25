@@ -24,6 +24,7 @@ ffi.cdef[[
 void ko_ios_bars_update(const char *json);
 void ko_ios_bars_set_visible(bool visible);
 int ko_ios_bars_poll(double *value);
+void ko_ios_widget_reading(const char *path, const char *title, double percent, double seconds, int goal);
 ]]
 
 -- Matches BarAction in ReaderBars.swift.
@@ -251,6 +252,17 @@ end
 
 function ReaderNativeBars:onPosUpdate()
     self:update()
+end
+
+--- Tells the Continue Reading widget where this book is (see WidgetFeed.swift).
+-- By now the statistics have been saved, so today's minutes are right.
+function ReaderNativeBars:onAppBackground()
+    local document = self.ui.document
+    if not document then return end
+    local pages = document:getPageCount()
+    local today = require("ui/readingstats").getToday()
+    ffi.C.ko_ios_widget_reading(document.file, self.ui.doc_props and self.ui.doc_props.display_title or "",
+        pages > 0 and self.ui:getCurrentPage() / pages or 0, today.seconds, today.goal)
 end
 
 function ReaderNativeBars:onCloseDocument()

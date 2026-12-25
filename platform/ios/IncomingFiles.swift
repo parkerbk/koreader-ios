@@ -29,6 +29,14 @@ private final class IncomingFiles {
             waiting.append(url)
             return
         }
+        if url.scheme == "koreader", url.host() == "open" {
+            // A book in the widget. One that's gone since leaves the library showing.
+            if let book = WidgetShelf.book(from: url, documents: .documentsDirectory),
+               formats.contains(book.pathExtension.lowercased()) {
+                postScreenEvent("incoming", "book", ["path": book.path])
+            }
+            return
+        }
         guard url.isFileURL else {
             postScreenEvent("incoming", "link", ["url": url.absoluteString])
             return
