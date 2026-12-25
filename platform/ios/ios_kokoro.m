@@ -15,7 +15,10 @@
 #include <TargetConditionals.h>
 #include <bzlib.h>
 #if !TARGET_OS_SIMULATOR
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wstrict-prototypes"
 #include "sherpa-onnx/c-api/c-api.h"
+#pragma clang diagnostic pop
 #endif
 
 #include "ios_kokoro.h"
@@ -99,8 +102,13 @@ static void *ko_kokoro_create_model(void) {
 
 /* A sentence can come out empty, and still has to count as played. */
 static AVAudioPCMBuffer *ko_kokoro_generate(void *model, NSString *text, int voice, float speed) {
-    const SherpaOnnxGeneratedAudio *audio =
-        SherpaOnnxOfflineTtsGenerate((const SherpaOnnxOfflineTts *)model, text.UTF8String, voice, speed);
+    SherpaOnnxGenerationConfig config;
+    memset(&config, 0, sizeof(config));
+    config.silence_scale = 0.2f; /* the library's default */
+    config.speed = speed;
+    config.sid = voice;
+    const SherpaOnnxGeneratedAudio *audio = SherpaOnnxOfflineTtsGenerateWithConfig(
+        (const SherpaOnnxOfflineTts *)model, text.UTF8String, &config, NULL, NULL);
     AVAudioFrameCount frames = audio ? (AVAudioFrameCount)MAX(audio->n, 1) : 1;
     AVAudioPCMBuffer *buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:g_format frameCapacity:frames];
     buffer.frameLength = frames;

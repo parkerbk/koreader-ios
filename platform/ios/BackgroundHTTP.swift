@@ -79,7 +79,9 @@ private final class BackgroundHTTP: NSObject, URLSessionDownloadDelegate, @unche
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        let follow = running.withLockUnchecked { running in
+        // As LuaSocket does: never from HTTPS to HTTP, which would show the headers.
+        let isSecure = request.url?.scheme?.lowercased() == "https"
+        let follow = isSecure && running.withLockUnchecked { running in
             guard let left = running[task.taskIdentifier]?.redirects, left > 0 else { return false }
             running[task.taskIdentifier]?.redirects = left - 1
             return true

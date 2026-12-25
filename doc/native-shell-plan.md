@@ -409,8 +409,8 @@ As built:
   user says to sync with that one. Nothing is copied to it before that.
 - "Delete from iCloud" leaves the copies that other devices have downloaded.
 - While a book is being read, a newer position is offered, not followed.
-- The entitlement is not in the default build, because it needs the capability
-  and profile above. Until then the settings say it was built without iCloud.
+- The capability and profile were added on 2026-12-24, so builds from 20 on have
+  the entitlement. A build without it says so in the settings.
 - Checked with two simulators sharing a folder that stands in for iCloud
   (`KO_CLOUD_DIR`), not yet with the real one.
 

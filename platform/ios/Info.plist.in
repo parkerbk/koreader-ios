@@ -26,11 +26,18 @@
     <true/>
     <key>MinimumOSVersion</key>
     <string>18.0</string>
-    <key>UIDeviceFamily</key>
-    <array>
-        <integer>1</integer>
-        <integer>2</integer>
-    </array>
+    <key>NSUbiquitousContainers</key>
+    <dict>
+        <key>iCloud.com.bparker2003.koreaderios</key>
+        <dict>
+            <key>NSUbiquitousContainerIsDocumentScopePublic</key>
+            <true/>
+            <key>NSUbiquitousContainerName</key>
+            <string>KOReader</string>
+            <key>NSUbiquitousContainerSupportedFolderLevels</key>
+            <string>Any</string>
+        </dict>
+    </dict>
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
