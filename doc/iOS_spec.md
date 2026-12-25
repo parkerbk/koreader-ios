@@ -437,6 +437,86 @@ Everything runs on the main thread, so whatever takes long there is felt.
   steps. `CreDocument:engineInitStep` spreads crengine's start, which registers
   every font.
 
+### 10.2 Reading templates (planned, not built)
+
+One tap in the Appearance sheet sets the background, the text color and the
+text weight together, for the light the user is reading in. Requested
+2026-12-25 for a display with nano-texture glass, which scatters ambient light:
+pure black and pure white behave differently there than on glossy glass, so the
+templates avoid extreme contrast and lean warm, except in direct sun.
+
+| Template | For | Background | Text | Weight | Contrast |
+|---|---|---|---|---|---|
+| **Daylight** | Daytime, bright rooms | `#F6F1E3` cream | `#242424` | as set | 13.8:1 |
+| **Bedtime** | Low light, before sleep | `#18181A` dark slate | `#C8C4B8` warm off-white | as set | 10.2:1 |
+| **Outdoors** | Direct sun, glare | `#FAFAFA` off-white | `#000000` | slightly bolder | 20.1:1 |
+| **Long read** | Afternoons, hours at a time | `#E6ECE2` muted sage | `#1F2620` | as set | 12.9:1 |
+
+Alternatives to compare on the device before the values are final: Daylight
+`#F4ECD8` with `#2B2B2B` (12.0:1), Bedtime `#1E1E1E` with `#D0D0D0` (10.8:1).
+
+Why these:
+
+- **Daylight**: white at full brightness is harsh. A matte cream looks like
+  paper, and True Tone still adjusts it.
+- **Bedtime**: white on pure black makes text bloom, and smear when scrolling on
+  OLED. Nano-texture lifts black slightly anyway, and dark gray still uses
+  little power.
+- **Outdoors**: the coating stops reflections, but sun still washes out sepia and
+  other low-contrast colors. This one goes for the most contrast.
+- **Long read**: a green tint, meant to be easier over several hours.
+
+These are the design's reasons, not proven health effects. The app describes a
+template by where to use it, and never says that it prevents eye strain, protects
+the eyes or improves sleep.
+
+**Behavior**
+
+- A row of four at the top of the Background section, each a small sample of
+  text in its own colors with its name, and a check mark on the one in use.
+- Daylight, Outdoors and Long read are day templates, and Bedtime is a night
+  one. The day and night choices are kept separately, as backgrounds are now, so
+  automatic night mode goes from the chosen day template to the night one.
+- Picking a template for the other half switches night mode by hand, which holds
+  until the next automatic change, as it does now.
+- Changing the background, softness or text color afterwards leaves the template:
+  nothing is checked, and the colors stay as changed.
+- Outdoors adds one step to the text weight already set for the book, and
+  leaving it takes that step off again. The added step is never saved as the
+  book's own weight or by "Use this text style for all books".
+- Colors apply to every book, and to PDFs and comics as backgrounds do now. The
+  extra weight is only for reflowable books.
+- Off by default: nobody's current colors change with the update.
+- Not automatic by surrounding light: iOS gives apps no light sensor reading.
+  Nothing depends on the glass either, so all devices get the same templates.
+
+**What it needs**
+
+- An exact text color. Today `PageAppearance:getTint()` only has a background and
+  `page_softness`, which fades text toward the background by one amount for all
+  three channels. That gets close for the day templates, but turns Bedtime's
+  warm `#C8C4B8` into a neutral `#C1C1C2`, and loses the green in Long read's
+  text. Add `page_text` and `page_text_night` ("RRGGBB"), and map each channel
+  from text color to background color where the tint is applied
+  (`ReaderView`). Softness then applies only when no text color is set.
+- That mapping also reaches pictures in the book, as the tint does now. Check
+  covers and photos in all four, mostly in Bedtime.
+- `page_template` and `page_template_night` settings, in `PageAppearance` with the
+  four definitions in one table, and sent to `AppearanceSheet.swift` with the
+  snapshot so the values aren't written twice.
+- A redraw of the pages drawn ahead (§10.1) if the weight changes. Colors are
+  applied after drawing, so they don't need one.
+
+**Done when**
+
+- A screenshot of each template measures the table's background and text color.
+- Day and night templates each survive a restart and an automatic switch.
+- Outdoors and back leaves a book's weight as it was, also after closing the book
+  or quitting the app in between.
+- The strips beside the page (`matchBezel`) match in all four.
+- Page turns are no slower than with a plain background.
+- The user has compared the values on their own display, indoors and in sun.
+
 ## 11. Open questions
 
 - Does SDL3 on iOS emit `WINDOW_PIXEL_SIZE_CHANGED` reliably on fold /
