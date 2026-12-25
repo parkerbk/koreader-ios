@@ -503,10 +503,16 @@ private struct FontList: View {
     private var current: String? { model.snapshot?.text?.font }
 
     /// Faces made for long text, out of the hundred or so that iOS and KOReader bring.
+    /// Bookerly and Caecilia can't be included, but people add their own copies.
     private static let bookFaces: Set<String> = [
-        "Athelas", "Avenir Next", "Charter", "Georgia", "Hoefler Text", "Iowan Old Style",
+        "Athelas", "Atkinson Hyperlegible", "Avenir Next", "Bookerly", "Charter", "Georgia", "Hoefler Text", "Iowan Old Style",
         "Literata", "New York", "Noto Sans", "Noto Serif", "OpenDyslexic", "Palatino", "Seravek", "Bitter",
     ]
+
+    /// Caecilia's name depends on where the copy came from ("PMN Caecilia", "Caecilia LT Std").
+    private static func isBookFace(_ name: String) -> Bool {
+        bookFaces.contains(name) || name.contains("Caecilia")
+    }
 
     var body: some View {
         let matches = model.fonts.filter { query.isEmpty || $0.name.localizedStandardContains(query) }
@@ -517,7 +523,7 @@ private struct FontList: View {
             }
             if query.isEmpty {
                 Section("Good for reading") {
-                    ForEach(matches.filter { Self.bookFaces.contains($0.name) && $0.recent != true }) { row($0) }
+                    ForEach(matches.filter { Self.isBookFace($0.name) && $0.recent != true }) { row($0) }
                 }
             }
             Section(query.isEmpty ? "All fonts" : "") { ForEach(matches) { row($0) } }

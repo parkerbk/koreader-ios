@@ -60,6 +60,9 @@ rsync -aL --delete --delete-excluded \
     --exclude 'plugins/timesync.koplugin' \
     "${STAGING_KOREADER}/" "${APP_DIR}/app/"
 
+# Reading fonts that KOReader itself doesn't come with (see fonts/README.md).
+rsync -a "${SRCROOT}/platform/ios/fonts/" "${APP_DIR}/app/fonts/"
+
 "${SRCROOT}/platform/ios/write-git-rev.sh" "${SRCROOT}" "${APP_DIR}/app"
 
 # --- 1.5) Precompile every .lua to LuaJIT bytecode in place. Fails the build

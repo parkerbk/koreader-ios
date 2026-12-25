@@ -31,6 +31,7 @@ rsync -aL \
     --exclude '*.dSYM' --exclude 'cache' --exclude 'history' --exclude 'screenshots' \
     --exclude 'spec' --exclude 'tools' --exclude '*.po' --exclude '*.pot' --exclude '/resources/fonts' \
     "${STAGING}/" "${APP}/app/"
+rsync -a platform/ios/fonts/ "${APP}/app/fonts/"
 
 platform/ios/write-git-rev.sh . "${APP}/app"
 platform/ios/precompile-lua.sh "${APP}/app"
