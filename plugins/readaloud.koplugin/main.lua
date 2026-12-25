@@ -343,6 +343,7 @@ end
 --- Reads from the given xpointer, or the top of the page.
 function ReadAloud:start(from)
     if self:getState() ~= STATE_IDLE then self:stop() end
+    self:clearMark() -- the voice may have been stopped natively a moment ago
     local props = self.ui.doc_props or {}
     self.sentences = {}
     self.cursor = from or self.ui.document:getXPointer()
