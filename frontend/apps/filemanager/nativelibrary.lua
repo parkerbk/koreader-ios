@@ -63,6 +63,7 @@ local NativeLibrary = NativeScreen:extend{
     -- Kept between visits
     books = {}, -- path -> what the library shows of it
     files = {}, -- path -> { mtime, added }
+    calibre_lists = {}, -- path of a metadata.calibre -> { mtime, paths }
     covers_in_work = {}, -- path -> true while iOS makes its cover
 }
 
@@ -707,6 +708,9 @@ function NativeLibrary:init()
     self.refresh_func = function() self:refresh() end
     self.scan_func = function() self:scanNext() end
     self.details_func = function() if not self.closed then self:takeDetails() end end
+    require("apps/filemanager/catalogs"):start(self.getBooksDir, function()
+        self:refreshSoon()
+    end)
     NativeScreen.listen("covers", function(_, values) self:onCoverMade(values.id, values.ok) end)
     self.send_func = function()
         self.send_scheduled = false
@@ -781,9 +785,43 @@ function NativeLibrary:makeSnapshot()
             fixed = is_favorites or nil,
         })
     end
+    local from_calibre = self:getCalibreBooks()
+    if from_calibre[1] then
+        table.insert(collections, { name = "calibre:", title = "Calibre", files = from_calibre, order = 1e9, fixed = true })
+    end
     table.sort(collections, function(a, b) return a.order < b.order end)
     result.collections = #collections > 0 and collections or nil
     return result
+end
+
+--- The books calibre put on this device, by the list it keeps next to them.
+function NativeLibrary:getCalibreBooks()
+    local found, seen = {}, {}
+    local home = ffiUtil.realpath(filemanagerutil.getHomeFolder())
+    for _, folder in ipairs{ home, self.getBooksDir(), G_reader_settings:readSetting("inbox_dir") } do
+        for _, name in ipairs{ "metadata.calibre", ".metadata.calibre" } do
+            local list = folder .. "/" .. name
+            local mtime = lfs.attributes(list, "modification")
+            if mtime then
+                local cached = NativeLibrary.calibre_lists[list]
+                if not cached or cached.mtime ~= mtime then
+                    local ok, books = pcall(require("rapidjson").load_calibre, list)
+                    cached = { mtime = mtime, paths = {} }
+                    for _, book in ipairs(ok and type(books) == "table" and books or {}) do
+                        if type(book.lpath) == "string" then table.insert(cached.paths, folder .. "/" .. book.lpath) end
+                    end
+                    NativeLibrary.calibre_lists[list] = cached
+                end
+                for _, path in ipairs(cached.paths) do
+                    if NativeLibrary.books[path] and not seen[path] then
+                        seen[path] = true
+                        table.insert(found, path)
+                    end
+                end
+            end
+        end
+    end
+    return found
 end
 
 function NativeLibrary:onShow()

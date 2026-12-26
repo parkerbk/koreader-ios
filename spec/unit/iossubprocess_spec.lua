@@ -190,6 +190,19 @@ describe("iOS subprocesses", function()
         assert.are.equal(0, blocking)
     end)
 
+    it("should let the caller skip a body by its headers", function()
+        install()
+        Subprocess:wrapRequests()
+        local got = {}
+        answer(1, "moved")
+        local _, code, headers = http.request{ url = "https://a.b/", redirect = false, sink = require("ltn12").sink.table(got),
+            response_headers = function(status) return status == 200 end }
+        assert.are.equal(200, code)
+        assert.are.equal("b", headers["x-a"])
+        assert.are.equal(0, #got)
+        assert.are.equal(0, blocking)
+    end)
+
     it("should leave the app's requests to LuaSocket when iOS refuses or can't show progress", function()
         install()
         Subprocess:wrapRequests()

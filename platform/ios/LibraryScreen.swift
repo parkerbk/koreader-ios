@@ -76,6 +76,8 @@ struct LibraryCollection: Decodable, Identifiable, Hashable {
     var files: [String]?
     var fixed: Bool?
     var id: String { name }
+    /// Filled by itself, from what calibre put on this device.
+    var isAutomatic: Bool { name == "calibre:" }
 }
 
 struct LibraryDetail: Decodable, Equatable {
@@ -294,6 +296,13 @@ final class LibraryModel {
         // A book in iCloud downloads first, with the library still in use.
         if book.isHere { opening = book.path }
         send("open", ["path": book.path])
+    }
+
+    /// A book that may not have come up in the library yet.
+    func open(path: String) {
+        if let book = byPath[path] { return open(book) }
+        guard opening == nil else { return }
+        send("open", ["path": path])
     }
 
     func send(_ event: String, _ values: [String: Any] = [:]) {
@@ -618,6 +627,8 @@ private struct LibraryStack<Content: View>: View {
                     ShelfDestination(ref: ref)
                 }
                 .navigationDestination(for: Shelf.Kind.self) { ShelvesView(kind: $0) }
+                .navigationDestination(for: CatalogRef.self) { CatalogPageView(ref: $0) }
+                .navigationDestination(for: CatalogEntry.self) { CatalogBookView(entry: $0) }
         }
     }
 }
@@ -735,7 +746,7 @@ private struct CollectionMenu: View {
 
     var body: some View {
         Menu("Collections", systemImage: "bookmark") {
-            ForEach(model.collections) { collection in
+            ForEach(model.collections.filter { !$0.isAutomatic }) { collection in
                 let isIn = collection.files?.contains(book.path) ?? false
                 Toggle(collection.title, isOn: .init(get: { isIn }, set: { on in
                     model.send("collect", ["path": book.path, "collection": collection.name, "on": on])
@@ -1318,14 +1329,21 @@ private struct StackCell: View {
 private struct ShelfKindsView: View {
     @Environment(LibraryModel.self) private var model
     @Environment(LibraryActions.self) private var actions
+    @State private var catalogs = CatalogActions()
 
     var body: some View {
-        List(Shelf.Kind.allCases) { kind in
-            NavigationLink(value: kind) {
-                Label(kind.title, systemImage: kind.symbol)
-                    .badge(model.shelves[kind]?.count ?? 0)
+        List {
+            Section {
+                ForEach(Shelf.Kind.allCases) { kind in
+                    NavigationLink(value: kind) {
+                        Label(kind.title, systemImage: kind.symbol)
+                            .badge(model.shelves[kind]?.count ?? 0)
+                    }
+                }
             }
+            CatalogsSection(actions: catalogs)
         }
+        .modifier(CatalogSheets(actions: catalogs))
         .navigationTitle("Shelves")
         .toolbar { LibraryToolbar(model: model, actions: actions) }
     }

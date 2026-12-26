@@ -536,6 +536,14 @@ function OPDSBrowser:getConditionalFeedHeaders(cached_feed)
     return headers
 end
 
+--- Says why there's no catalog. Replaced where there's no browser on screen.
+function OPDSBrowser:showFetchError(text, icon)
+    UIManager:show(InfoMessage:new{
+        text = text,
+        icon = icon,
+    })
+end
+
 function OPDSBrowser:fetchFeed(item_url, headers_only, extra_headers)
     local sink = {}
     local block_timeout, total_timeout = socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
@@ -592,10 +600,7 @@ function OPDSBrowser:fetchFeed(item_url, headers_only, extra_headers)
             text = code and error_message[tostring(code)] or T(_("Cannot get catalog. Server response status: %1."), status or code)
         end
     end
-    UIManager:show(InfoMessage:new{
-        text = text,
-        icon = icon,
-    })
+    self:showFetchError(text, icon)
     logger.dbg(string.format("OPDS: Failed to fetch catalog `%s`: %s", item_url, text))
 end
 
@@ -688,9 +693,7 @@ function OPDSBrowser:genItemTableFromURL(item_url)
     local ok, catalog = pcall(self.parseFeed, self, item_url)
     if not ok then
         logger.info("Cannot get catalog info from", item_url, catalog)
-        UIManager:show(InfoMessage:new{
-            text = T(_("Cannot get catalog info from %1"), (item_url and BD.url(item_url) or "nil")),
-        })
+        self:showFetchError(T(_("Cannot get catalog info from %1"), (item_url and BD.url(item_url) or "nil")))
         catalog = nil
     end
     if catalog and catalog.is_opds2 then

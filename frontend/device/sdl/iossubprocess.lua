@@ -87,7 +87,7 @@ end
 -- LuaSocket, for what has no counterpart there.
 local function describe(module, reqt)
     if type(reqt.url) ~= "string" or reqt.create or reqt.proxy or package.loaded["socket.http"].PROXY
-            or reqt.response_headers or reqt.verify == "none" or reqt.cafile or reqt.capath
+            or reqt.verify == "none" or reqt.cafile or reqt.capath
             or reqt.key or reqt.certificate then
         return
     end
@@ -179,6 +179,14 @@ function Subprocess:request(job, module, reqt)
         return true, nil, answer.error
     end
     local ok, err = true, nil
+    if reqt.response_headers then -- KOReader's addition to LuaSocket
+        local skip, sink = reqt.response_headers(answer.status, answer.headers or {}, "HTTP/1.1 " .. answer.status)
+        if skip then
+            if answer.file then os.remove(answer.file) end
+            return true, 1, answer.status, answer.headers or {}, "HTTP/1.1 " .. answer.status
+        end
+        reqt.sink = sink or reqt.sink
+    end
     if order.method ~= "HEAD" and answer.status ~= 204 and answer.status ~= 304 then
         ok, err = deliver(answer.file, reqt.sink or ltn12.sink.null())
     end
