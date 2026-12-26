@@ -6,6 +6,7 @@
 //
 //     Books/…                 the books
 //     Sync/<book>/<device>.json, cover.jpg    each device's own state
+//     Sync/<book>/custom-<md5>.jpg            a cover the user chose, never changed
 //
 // Lua never touches the iCloud folder. It works on a local mirror of Sync:
 // this device's files go up from there, and the others' come down to it. Books
@@ -261,7 +262,11 @@ final class CloudStore: NSObject, @unchecked Sendable {
     /// `<book>/<name>` of a file in Sync, if it's one of ours.
     private static func isState(_ path: String) -> Bool {
         let parts = path.split(separator: "/")
-        return parts.count == 3 && parts[0] == "Sync" && (parts[2].hasSuffix(".json") || parts[2] == "cover.jpg")
+        return parts.count == 3 && parts[0] == "Sync" && (parts[2].hasSuffix(".json") || isCover(String(parts[2])))
+    }
+
+    private static func isCover(_ name: String) -> Bool {
+        name == "cover.jpg" || name.hasPrefix("custom-") && name.hasSuffix(".jpg")
     }
 
     private func isOwn(_ path: String) -> Bool { path.hasSuffix("/\(device).json") }
@@ -293,11 +298,13 @@ final class CloudStore: NSObject, @unchecked Sendable {
         guard let mirror, let root else { return }
         let sync = mirror.appendingPathComponent("Sync")
         for book in (try? FileManager.default.contentsOfDirectory(atPath: sync.path)) ?? [] {
-            for name in ["\(device).json", "cover.jpg"] {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: sync.appendingPathComponent(book).path)) ?? []
+            // Covers first: the state that names one is of no use without it.
+            for name in names.filter(Self.isCover) + ["\(device).json"] {
                 let path = "Sync/\(book)/\(name)"
                 let local = mirror.appendingPathComponent(path)
                 guard let time = modified(local) else { continue }
-                if let there = files[path], name == "cover.jpg" || there.modified >= time.addingTimeInterval(-1) { continue }
+                if let there = files[path], Self.isCover(name) || there.modified >= time.addingTimeInterval(-1) { continue }
                 if replace(root.appendingPathComponent(path), with: local, modified: time) {
                     files[path] = CloudFile(path: path, url: root.appendingPathComponent(path), modified: time,
                                             size: 0, isHere: true, isUploaded: false)

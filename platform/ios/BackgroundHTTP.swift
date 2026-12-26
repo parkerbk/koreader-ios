@@ -88,9 +88,32 @@ private final class BackgroundHTTP: NSObject, URLSessionDownloadDelegate, @unche
             return true
         }
         var request = request
-        // A password is for the server it was meant for.
-        if request.url?.host() != response.url?.host() { request.setValue(nil, forHTTPHeaderField: "Authorization") }
+        // Passwords, keys and cookies are for the server they were meant for. Which
+        // header has one is up to the plugin, so only harmless ones go along.
+        let original = task.originalRequest
+        if Self.isSameServer(original?.url, request.url) {
+            // iOS takes this one out of every redirect.
+            if let password = original?.value(forHTTPHeaderField: "Authorization") {
+                request.setValue(password, forHTTPHeaderField: "Authorization")
+            }
+        } else {
+            for name in (request.allHTTPHeaderFields ?? [:]).keys where !Self.harmlessHeaders.contains(name.lowercased()) {
+                request.setValue(nil, forHTTPHeaderField: name)
+            }
+        }
         completionHandler(follow ? request : nil)
+    }
+
+    private static let harmlessHeaders: Set = ["user-agent", "accept", "accept-encoding", "accept-language", "range"]
+
+    /// The same scheme, host and port, or the same host's step up to HTTPS.
+    private static func isSameServer(_ from: URL?, _ to: URL?) -> Bool {
+        guard let from, let to, let host = from.host()?.lowercased(), host == to.host()?.lowercased() else { return false }
+        func place(_ url: URL) -> (String?, Int) {
+            let scheme = url.scheme?.lowercased()
+            return (scheme, url.port ?? (scheme == "https" ? 443 : 80))
+        }
+        return place(from) == place(to) || place(from) == ("http", 80) && place(to) == ("https", 443)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {

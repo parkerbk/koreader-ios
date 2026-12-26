@@ -14,6 +14,8 @@ A state:
         annotations = { … },            -- KOReader's own
         deleted = { [key] = "2026-12-24 10:00:00" },
         removed = 1766590000,           -- deleted from iCloud, everywhere
+        details = { time = 1766590000,  -- what the user changed in the book's details
+            props = { title = … }, cover = "custom-….jpg" },
         book = { title = …, file = … },
     }
 --]]
@@ -37,6 +39,18 @@ function CloudMerge.newestStatus(states)
     local newest
     for _, state in ipairs(states) do
         if state.status_time and (not newest or state.status_time > newest.status_time) then
+            newest = state
+        end
+    end
+    return newest
+end
+
+--- The state in which the book's details or cover were changed last. One in
+-- which they were changed back counts too: it has no props and no cover.
+function CloudMerge.newestDetails(states)
+    local newest
+    for _, state in ipairs(states) do
+        if state.details and (not newest or state.details.time > newest.details.time) then
             newest = state
         end
     end

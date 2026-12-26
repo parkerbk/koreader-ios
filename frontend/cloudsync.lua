@@ -6,6 +6,7 @@ folder per book named by its partial MD5, with one file per device:
 
     settings/cloud/Sync/<book>/<device>.json    see cloudmerge.lua
     settings/cloud/Sync/<book>/cover.jpg
+    settings/cloud/Sync/<book>/custom-<md5>.jpg     a cover the user chose
 
 platform/ios/CloudStore.swift copies this device's files up and the others'
 down. This device only ever writes its own.
@@ -14,6 +15,7 @@ apps/reader/modules/readercloudsync.lua keeps the open book in step, and
 apps/filemanager/nativelibrary.lua shows what's in iCloud and not here.
 --]]
 
+local BookDetails = require("bookdetails")
 local CloudMerge = require("cloudmerge")
 local DataStorage = require("datastorage")
 local DocumentRegistry = require("document/documentregistry")
@@ -187,6 +189,22 @@ local function checkState(state)
     for key, time in pairs(type(state.deleted) == "table" and state.deleted or {}) do
         if type(key) == "string" and type(time) == "string" then checked.deleted[key] = time end
     end
+    local details = state.details
+    if type(details) == "table" and number(details.time, 1e11) then
+        checked.details = { time = details.time, props = {} }
+        for _, key in ipairs(BookDetails.KEYS) do
+            local value = type(details.props) == "table" and details.props[key]
+            if key == "series_index" then
+                checked.details.props[key] = number(value, 1e6)
+            elseif text(value) and #value <= 100000 then
+                checked.details.props[key] = value
+            end
+        end
+        -- The name of a file: nothing but what noteDetails makes.
+        if type(details.cover) == "string" and details.cover:match("^custom%-%x+%.jpg$") then
+            checked.details.cover = details.cover
+        end
+    end
     local book = state.book
     if type(book) == "table" and text(book.file) and not book.file:find("/", 1, true) then
         checked.book = {
@@ -295,6 +313,46 @@ function CloudSync:noteStatus(id, status, rating)
     end
 end
 
+--- The details or cover of a book were changed here, or changed back.
+-- `props` are the ones that differ from the book's own, `cover` is a JPEG.
+function CloudSync:noteDetails(id, props, cover, time)
+    if not self:positionsOn() or not isId(id) then return end
+    local details = { time = time or os.time(), props = {} }
+    for _, key in ipairs(BookDetails.KEYS) do details.props[key] = props[key] end
+    if cover and lfs.attributes(cover, "size") < 16 * 1024 * 1024 then
+        local file = io.open(cover, "rb")
+        if file then
+            -- Named by what's in it, so that a file never changes.
+            local name = "custom-" .. require("ffi/sha2").md5(file:read("*a")) .. ".jpg"
+            file:close()
+            local dir = self:getDir(id)
+            util.makePath(dir)
+            if not lfs.attributes(dir .. "/" .. name) then ffiUtil.copyFile(cover, dir .. "/" .. name) end
+            details.cover = name
+        end
+    end
+    self:writeOwn(id, { details = details })
+end
+
+--- Details changed on another device since this one's: { time, props, cover },
+-- with the path of the cover. Nil when there are none, or the cover isn't here yet.
+function CloudSync:getNewDetails(id)
+    if not self:positionsOn() or not isId(id) then return end
+    local newest = CloudMerge.newestDetails(self:getOthers(id))
+    local own = self:getOwn(id)
+    if not newest or own and own.details and own.details.time >= newest.details.time then return end
+    local details = newest.details
+    local cover = details.cover and self:getDir(id) .. "/" .. details.cover
+    if cover and lfs.attributes(cover, "mode") ~= "file" then return end
+    return { time = details.time, props = details.props, cover = cover }
+end
+
+--- This device has another's details now.
+function CloudSync:tookDetails(id, details)
+    self:writeOwn(id, { details = { time = details.time, props = details.props,
+        cover = details.cover and details.cover:match("([^/]+)$") } })
+end
+
 --- A book was reset. Without this, it would take everything back from here.
 function CloudSync:noteReset(id)
     if self:positionsOn() and isId(id) then
@@ -360,6 +418,9 @@ function CloudSync:getPlace(id)
 end
 
 function CloudSync:getCover(id)
+    local newest = CloudMerge.newestDetails(self:getAll(id))
+    local custom = newest and newest.details.cover and self:getDir(id) .. "/" .. newest.details.cover
+    if custom and lfs.attributes(custom, "mode") == "file" then return custom end
     local path = self:getDir(id) .. "/cover.jpg"
     return lfs.attributes(path, "mode") == "file" and path or nil
 end
@@ -405,7 +466,7 @@ function CloudSync:offer(id, path, book, cover)
     end
     book.file = name
     self:writeOwn(id, { book = book, removed = false })
-    if cover and not self:getCover(id) then
+    if cover and not lfs.attributes(self:getDir(id) .. "/cover.jpg") then
         ffiUtil.copyFile(cover, self:getDir(id) .. "/cover.jpg")
     end
     self.moving[id] = "up"

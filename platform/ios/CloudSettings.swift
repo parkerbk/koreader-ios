@@ -83,10 +83,10 @@ private struct CloudSettingsView: View {
                 }
             }
             Section {
-                Toggle("Reading Position and Highlights", isOn: toggle(\.positions, "positions"))
+                Toggle("Reading Position, Highlights and Details", isOn: toggle(\.positions, "positions"))
                 Toggle("Books", isOn: toggle(\.library, "library"))
             } footer: {
-                Text("Turning on Books copies your library to iCloud Drive, where it uses your storage. Your other devices show every book and download the ones you open.")
+                Text("Details are the changes you make to a book’s title, authors, cover and so on. Turning on Books copies your library to iCloud Drive, where it uses your storage. Your other devices show every book and download the ones you open.")
             }
             .disabled(snapshot.state == "unavailable" || snapshot.state == "other_account")
             if snapshot.library, snapshot.state == "ready" {

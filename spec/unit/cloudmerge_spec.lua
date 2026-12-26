@@ -89,6 +89,14 @@ describe("CloudMerge", function()
         merged = CloudMerge.annotations(other.annotations, other.deleted, { state })
         assert.are.equal(0, #merged)
     end)
+    it("should take the details changed last, and changed back too", function()
+        local old = { details = { time = 5, props = { title = "Old" } } }
+        local new = { details = { time = 9, props = {} } }
+        assert.are.equal(new, CloudMerge.newestDetails({ {}, old, new }))
+        assert.are.equal(old, CloudMerge.newestDetails({ old, {} }))
+        assert.is_nil(CloudMerge.newestDetails({ {} }))
+    end)
+
     it("should not mix pages with xpointers", function()
         local merged = CloudMerge.annotations({ mark("1", "/a") }, {}, { { annotations = { mark("2", 5) } } })
         assert.are.equal(1, #merged)

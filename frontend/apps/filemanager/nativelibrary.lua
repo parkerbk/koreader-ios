@@ -374,6 +374,30 @@ function NativeLibrary:refresh()
     self:offerBooks()
 end
 
+--- What the user changed in a book's details, and the cover they chose.
+local function getChanges(path)
+    local settings_file = DocSettings:findCustomMetadataFile(path)
+    return settings_file and DocSettings.openSettingsFile(settings_file):readSetting("custom_props") or {},
+        DocSettings:findCustomCoverFile(path), settings_file
+end
+
+--- Takes over details that were changed on another device. One book at a time:
+-- each is read again.
+function NativeLibrary:takeDetails()
+    if self.scanning or not self.sheet_visible then return end
+    for path, file in pairs(NativeLibrary.files) do
+        local details = file.id and CloudSync:getNewDetails(file.id)
+        if details then
+            local edit = {}
+            for _, key in ipairs(BookDetails.KEYS) do edit[key] = BookDetails.plain(key, details.props[key]) end
+            self:changeDetails(path, edit, details.cover or "")
+            CloudSync:tookDetails(file.id, details)
+            UIManager:scheduleIn(0.1, self.details_func)
+            return
+        end
+    end
+end
+
 --- Sends books that aren't in iCloud yet there, once they've been read.
 function NativeLibrary:offerBooks()
     if self.scanning then return end
@@ -383,8 +407,18 @@ function NativeLibrary:offerBooks()
             if file.id and not file.seeded then
                 file.seeded = true
                 if BookList.hasBookBeenOpened(path) then CloudSync:seed(file.id, path, opened[path]) end
+                -- Changed before sync was on.
+                local own = CloudSync:getOwn(file.id)
+                if not own or not own.details then
+                    local props, cover, settings_file = getChanges(path)
+                    local changed = settings_file or cover
+                    if changed then
+                        CloudSync:noteDetails(file.id, props, cover, lfs.attributes(changed, "modification"))
+                    end
+                end
             end
         end
+        self:takeDetails()
     end
     if not CloudSync:libraryOn() then return end
     local home = ffiUtil.realpath(filemanagerutil.getHomeFolder()) .. "/"
@@ -411,6 +445,18 @@ function NativeLibrary:getElsewhere()
         local states = CloudSync:getAll(item.id)
         local position, status = CloudMerge.newestPosition(states), CloudMerge.newestStatus(states)
         local book = item.book
+        local changed = CloudMerge.newestDetails(states)
+        if changed then
+            book = setmetatable({}, { __index = item.book })
+            local props = changed.details.props
+            book.title, book.series, book.series_index = props.title, props.series, props.series_index
+            for key, from in pairs{ authors = "authors", genres = "keywords" } do
+                if props[from] then
+                    book[key] = {}
+                    for line in props[from]:gmatch("[^\n]+") do table.insert(book[key], line) end
+                end
+            end
+        end
         table.insert(books, {
             path = "cloud:" .. item.id,
             title = clean(book.title) or clean(item.file),
@@ -660,6 +706,7 @@ function NativeLibrary:init()
     NativeScreen.init(self)
     self.refresh_func = function() self:refresh() end
     self.scan_func = function() self:scanNext() end
+    self.details_func = function() if not self.closed then self:takeDetails() end end
     NativeScreen.listen("covers", function(_, values) self:onCoverMade(values.id, values.ok) end)
     self.send_func = function()
         self.send_scheduled = false
@@ -964,11 +1011,11 @@ function events:reload()
 end
 
 --- Values are the form's texts; `cover` is an image to copy, or "" for the book's own.
-function events:set_details(values)
-    local path = values.path
+--- Changes a book's details and its cover. `edit` has them all, as in the form;
+-- `cover` is a picture, or "" for the book's own.
+function NativeLibrary:changeDetails(path, edit, cover)
     local file = NativeLibrary.files[path]
-    if not file then return end
-    if values.edit then
+    if edit then
         local settings_file = DocSettings:findCustomMetadataFile(path)
         local manager = self.getBookInfoManager()
         if not settings_file and not (manager and manager:getBookInfo(path)) then
@@ -976,7 +1023,7 @@ function events:set_details(values)
         end
         local settings = DocSettings.openSettingsFile(settings_file)
         local original = self:getOriginalProps(path)
-        local custom = BookDetails.getCustom(original, values.edit)
+        local custom = BookDetails.getCustom(original, edit)
         custom.language = (settings:readSetting("custom_props") or {}).language -- not in the form
         if next(custom) then
             settings:saveSetting("doc_props", original)
@@ -987,19 +1034,26 @@ function events:set_details(values)
             DocSettings.removeSidecarDir(util.splitFilePathName(settings_file))
         end
     end
-    if values.cover then
+    if cover then
         os.remove(coverPath(path, file))
         local old = DocSettings:findCustomCoverFile(path)
         if old then
             os.remove(old)
             DocSettings.removeSidecarDir(util.splitFilePathName(old))
         end
-        if values.cover ~= "" then
-            DocSettings:flushCustomCover(path, values.cover)
-            os.remove(values.cover)
-        end
+        if cover ~= "" then DocSettings:flushCustomCover(path, cover) end
     end
     self:readAgain(path)
+end
+
+function events:set_details(values)
+    local path = values.path
+    local file = NativeLibrary.files[path]
+    if not file then return end
+    self:changeDetails(path, values.edit, values.cover)
+    if values.cover and values.cover ~= "" then os.remove(values.cover) end
+    local props, cover = getChanges(path)
+    CloudSync:noteDetails(file.id, props, cover)
     events.describe(self, values)
 end
 
