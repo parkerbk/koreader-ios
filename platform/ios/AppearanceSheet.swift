@@ -33,6 +33,15 @@ struct AppearanceSnapshot: Decodable {
         var automatic_columns: Bool?
         var is_default: Bool?
     }
+    /// Colors to read in, for the light around (frontend/ui/pageappearance.lua).
+    struct Template: Decodable, Identifiable, Hashable {
+        let id: String
+        let name: String
+        let use: String
+        let background: String
+        let text: String
+        var weight: Double?
+    }
     /// Missing for PDFs and comics, which bring their own text layout.
     var text: Text?
     /// Only in the first snapshot: the list doesn't change while the sheet is up,
@@ -42,6 +51,9 @@ struct AppearanceSnapshot: Decodable {
     var day: String
     var night: String
     var softness: Double
+    var templates: [Template]
+    /// The one in use now, by day or by night.
+    var template: String?
     var is_night: Bool
     /// off, on, system, sun or hours
     var night_mode: String
@@ -153,12 +165,20 @@ private struct AppearanceView: View {
                     if let text = snapshot.text {
                         Section { TextSizeRow(size: text.size); FontRow(model: model, text: text) }
                     }
+                    Section {
+                        TemplateRow(templates: snapshot.templates, selected: snapshot.template)
+                    } header: {
+                        Text("Reading templates")
+                    } footer: {
+                        Text("Tap the one in use to turn it off. Your day and night choices are kept separately.")
+                    }
                     Section("Background") {
                         BackgroundRow(
                             title: snapshot.is_night ? "Night" : "Day",
                             presets: snapshot.is_night ? PageBackground.night : PageBackground.day,
                             selected: snapshot.is_night ? snapshot.night : snapshot.day,
                             key: snapshot.is_night ? "night" : "day",
+                            fromTemplate: snapshot.template != nil,
                             softness: snapshot.softness
                         )
                         BrightnessRow()
@@ -254,27 +274,96 @@ private struct FontRow: View {
     }
 }
 
+private struct TemplateRow: View {
+    let templates: [AppearanceSnapshot.Template]
+    let selected: String?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(templates) { template in
+                    Button {
+                        set("template", template.id)
+                    } label: {
+                        TemplateCard(template: template, isSelected: template.id == selected)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(template.name) template")
+                    .accessibilityValue(template.use)
+                    .accessibilityAddTraits(template.id == selected ? [.isButton, .isSelected] : .isButton)
+                }
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 2)
+        }
+        .scrollIndicators(.hidden)
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+}
+
+private struct TemplateCard: View {
+    let template: AppearanceSnapshot.Template
+    let isSelected: Bool
+    @ScaledMetric(relativeTo: .caption) private var width = 78
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            // The page's own colors, not the theme's.
+            Text("Aa")
+                .font(.title2.weight(template.weight == nil ? .regular : .semibold))
+                .fontDesign(.serif)
+                .foregroundStyle(Color(hex: template.text))
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .background(Color(hex: template.background), in: .rect(cornerRadius: 10))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
+                                      lineWidth: isSelected ? 3 : 1)
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .tint)
+                            .padding(6)
+                    }
+                }
+            Text(template.name)
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+            Text(template.use)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: width)
+        .contentShape(.rect)
+    }
+}
+
 private struct BackgroundRow: View {
     let title: String
     let presets: [PageBackground]
     let selected: String
     let key: String
+    /// A template's background isn't one chosen here.
+    let fromTemplate: Bool
     let softness: Double
 
-    private var isCustom: Bool { !presets.contains { $0.hex == selected } }
+    private var isCustom: Bool { !fromTemplate && !presets.contains { $0.hex == selected } }
 
     var body: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 14) {
                 ForEach(presets) { preset in
+                    let isSelected = !fromTemplate && preset.hex == selected
                     Button {
                         set(key, preset.hex)
                     } label: {
-                        swatch(preset.name, hex: preset.hex, selected: preset.hex == selected)
+                        swatch(preset.name, hex: preset.hex, selected: isSelected)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(preset.name) background")
-                    .accessibilityAddTraits(preset.hex == selected ? .isSelected : [])
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
                 VStack(spacing: 6) {
                     ColorPicker(

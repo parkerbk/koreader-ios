@@ -185,7 +185,8 @@ end
 
 --- Returns the color the page gets multiplied by, nil when it stays white.
 -- Multiplying keeps black text black, whatever the document type.
--- On iOS, also returns how much to lighten the page first, to soften its text.
+-- On iOS, also returns how much to lighten the page first, to soften its text,
+-- or the text's color, when a reading template sets one.
 function ReaderView:getPageTint()
     if Device:hasNativeMenu() then return require("ui/pageappearance"):getTint() end
     local page_tint = G_reader_settings:readSetting("page_tint")
@@ -270,8 +271,10 @@ function ReaderView:paintTo(bb, x, y)
         m:paintTo(bb, x, y)
     end
     -- tint the page last, so that margins and the footer match it
-    local page_tint, softness = self:getPageTint()
-    if page_tint then
+    local page_tint, softness, text_color = self:getPageTint()
+    if text_color then
+        bb:mapRectRGB(x, y, self.dimen.w, self.dimen.h, text_color, page_tint)
+    elseif page_tint then
         if softness and softness > 0 then
             bb:lightenRect(x, y, self.dimen.w, self.dimen.h, softness)
         end

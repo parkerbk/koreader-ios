@@ -272,6 +272,7 @@ common_settings.night_mode = {
 }
 local function setPageTheme(page_tint, night_mode)
     G_reader_settings:saveSetting("page_tint", page_tint)
+    G_reader_settings:delSetting(night_mode and "page_template_night" or "page_template") -- iOS
     UIManager:broadcastEvent(Event:new("SetNightMode", night_mode))
     UIManager:setDirty("all", "full")
 end
@@ -283,6 +284,7 @@ local function genPageThemeItem(text, page_tint)
         checked_func = function()
             return G_reader_settings:nilOrFalse("night_mode")
                 and G_reader_settings:readSetting("page_tint") == page_tint
+                and G_reader_settings:hasNot("page_template")
         end,
         callback = function() setPageTheme(page_tint, false) end,
     }

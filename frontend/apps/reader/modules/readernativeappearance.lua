@@ -99,6 +99,8 @@ function ReaderNativeAppearance:show(ui)
             day = PageAppearance:getBackground(false),
             night = PageAppearance:getBackground(true),
             softness = PageAppearance:getSoftness(),
+            templates = PageAppearance.templates,
+            template = (PageAppearance:getTemplate(night) or {}).id,
             is_night = night,
             night_mode = G_reader_settings:readSetting("auto_night") or (night and "on" or "off"),
             night_from = from,
@@ -145,8 +147,21 @@ function ReaderNativeAppearance:show(ui)
         columns = function(value) setOption("visible_pages", value, "SetVisiblePages") end,
         day = function(hex) PageAppearance:setBackground(false, hex) end,
         night = function(hex) PageAppearance:setBackground(true, hex) end,
-        softness = function(value)
-            G_reader_settings:saveSetting("page_softness", value > 0 and value or nil)
+        softness = function(value) PageAppearance:setSoftness(value) end,
+        -- The one in use turns off, the others on.
+        template = function(id)
+            for _, template in ipairs(PageAppearance.templates) do
+                if template.id == id then
+                    local night = template.night or false
+                    if night ~= G_reader_settings:isTrue("night_mode") then
+                        PageAppearance:setTemplate(night, id)
+                        UIManager:broadcastEvent(Event:new("SetNightMode", night))
+                    else
+                        local current = PageAppearance:getTemplate(night)
+                        PageAppearance:setTemplate(night, (not current or current.id ~= id) and id or nil)
+                    end
+                end
+            end
         end,
         night_mode = function(mode)
             if mode == "on" or mode == "off" then
@@ -181,6 +196,7 @@ function ReaderNativeAppearance:show(ui)
             return
         end
         setter(values.value)
+        if has_text then ui.font:updateExtraWeight() end
         UIManager:setDirty("all", "ui")
     end
     function events.locate()

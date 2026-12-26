@@ -437,7 +437,7 @@ Everything runs on the main thread, so whatever takes long there is felt.
   steps. `CreDocument:engineInitStep` spreads crengine's start, which registers
   every font.
 
-### 10.2 Reading templates (planned, not built)
+### 10.2 Reading templates (build 27)
 
 One tap in the Appearance sheet sets the background, the text color and the
 text weight together, for the light the user is reading in. Requested
@@ -472,15 +472,18 @@ the eyes or improves sleep.
 
 **Behavior**
 
-- A row of four at the top of the Background section, each a small sample of
+- A row of four above the Background section, each a small sample of
   text in its own colors with its name, and a check mark on the one in use.
 - Daylight, Outdoors and Long read are day templates, and Bedtime is a night
   one. The day and night choices are kept separately, as backgrounds are now, so
   automatic night mode goes from the chosen day template to the night one.
 - Picking a template for the other half switches night mode by hand, which holds
   until the next automatic change, as it does now.
-- Changing the background, softness or text color afterwards leaves the template:
-  nothing is checked, and the colors stay as changed.
+- Tapping the one in use turns it off, and the background and softness from
+  before come back.
+- Choosing another background, or moving the softness slider, leaves the
+  template. The text color goes with it, since nothing else in the sheet sets one;
+  the slider keeps the template's background.
 - Outdoors adds one step to the text weight already set for the book, and
   leaving it takes that step off again. The added step is never saved as the
   book's own weight or by "Use this text style for all books".
@@ -490,31 +493,28 @@ the eyes or improves sleep.
 - Not automatic by surrounding light: iOS gives apps no light sensor reading.
   Nothing depends on the glass either, so all devices get the same templates.
 
-**What it needs**
+**As built**
 
-- An exact text color. Today `PageAppearance:getTint()` only has a background and
-  `page_softness`, which fades text toward the background by one amount for all
-  three channels. That gets close for the day templates, but turns Bedtime's
-  warm `#C8C4B8` into a neutral `#C1C1C2`, and loses the green in Long read's
-  text. Add `page_text` and `page_text_night` ("RRGGBB"), and map each channel
-  from text color to background color where the tint is applied
-  (`ReaderView`). Softness then applies only when no text color is set.
-- That mapping also reaches pictures in the book, as the tint does now. Check
-  covers and photos in all four, mostly in Bedtime.
-- `page_template` and `page_template_night` settings, in `PageAppearance` with the
-  four definitions in one table, and sent to `AppearanceSheet.swift` with the
-  snapshot so the values aren't written twice.
-- A redraw of the pages drawn ahead (§10.1) if the weight changes. Colors are
-  applied after drawing, so they don't need one.
+- `PageAppearance.templates` holds the four, and `page_template` and
+  `page_template_night` the ones in use. The sheet gets them with its snapshot.
+- `PageAppearance:getTint()` also returns the text color, and `ReaderView` recolors
+  the page with `mapRectRGB` (`BB_map_RGB_rect` in `base/blitbuffer.c`): black
+  becomes the text color and white the background, exactly, for each channel. It
+  reaches pictures too, as the tint does.
+- `ReaderFont:applyFontBaseWeight()` adds the extra weight (0.5) to the book's own,
+  which is what's saved. It's checked again when the template or night mode
+  changes.
+- Tests: `spec/unit/pageappearance_spec.lua`.
 
-**Done when**
+**Checked in the simulator**, except the last two
 
 - A screenshot of each template measures the table's background and text color.
 - Day and night templates each survive a restart and an automatic switch.
 - Outdoors and back leaves a book's weight as it was, also after closing the book
   or quitting the app in between.
 - The strips beside the page (`matchBezel`) match in all four.
-- Page turns are no slower than with a plain background.
+- Page turns feel no slower on the device than with a plain background. The
+  recoloring takes about 1.3 ms more for a full iPad-size page on a Mac.
 - The user has compared the values on their own display, indoors and in sun.
 
 ## 11. Open questions

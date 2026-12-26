@@ -24,6 +24,9 @@ function DeviceListener:onToggleNightMode()
     UIManager:setDirty("all", "full")
     UIManager:ToggleNightMode(not night_mode)
     G_reader_settings:saveSetting("night_mode", not night_mode)
+    if self.ui and self.ui.font and self.ui.rolling then
+        self.ui.font:updateExtraWeight()
+    end
 end
 
 function DeviceListener:onSetNightMode(night_mode_on)

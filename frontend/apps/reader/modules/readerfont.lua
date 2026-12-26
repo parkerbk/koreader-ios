@@ -169,7 +169,7 @@ function ReaderFont:onReadSettings(config)
     self.ui.document:setHeaderFont(header_font)
 
     self.ui.document:setFontSize(Screen:scaleBySize(self.configurable.font_size))
-    self.ui.document:setFontBaseWeight(self.configurable.font_base_weight)
+    self:applyFontBaseWeight()
     self.ui.document:setFontHinting(self.configurable.font_hinting)
     self.ui.document:setFontKerning(self.configurable.font_kerning)
     self.ui.document:setWordSpacing(self.configurable.word_spacing)
@@ -232,9 +232,22 @@ function ReaderFont:onSetLineSpace(space)
     return true
 end
 
+--- Sets the book's weight, plus what a reading template adds on iOS.
+function ReaderFont:applyFontBaseWeight()
+    self.extra_weight = Device:hasNativeMenu() and require("ui/pageappearance"):getExtraWeight() or 0
+    self.ui.document:setFontBaseWeight(self.configurable.font_base_weight + self.extra_weight)
+end
+
+--- Called when the template or night mode has changed.
+function ReaderFont:updateExtraWeight()
+    if not Device:hasNativeMenu() or require("ui/pageappearance"):getExtraWeight() == self.extra_weight then return end
+    self:applyFontBaseWeight()
+    self.ui:handleEvent(Event:new("UpdatePos"))
+end
+
 function ReaderFont:onSetFontBaseWeight(weight)
     self.configurable.font_base_weight = weight
-    self.ui.document:setFontBaseWeight(weight)
+    self:applyFontBaseWeight()
     self.ui:handleEvent(Event:new("UpdatePos"))
     Notification:notify(T(_("Font weight set to: %1."), optionsutil:getOptionText("SetFontBaseWeight", weight)))
     return true
