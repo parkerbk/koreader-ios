@@ -311,10 +311,6 @@ function events:delete(values)
     self:saveServers(plugin)
 end
 
-function events:list()
-    self:sendServers()
-end
-
 --- Listens to the library's screen. `on_download(path)` hears of new books.
 function Catalogs:start(get_books_dir, on_download)
     self.getBooksDir, self.on_download = get_books_dir, on_download

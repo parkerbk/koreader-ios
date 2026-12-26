@@ -238,6 +238,12 @@ ReaderCloudSync.onAnnotationsModified = ReaderCloudSync.onPageUpdate
 -- On closing, and when the app goes to the background.
 function ReaderCloudSync:onSaveSettings()
     self:save()
+    -- On closing this comes again once the document is gone, and the place with it.
+    if self.closed or not self.id then return end
+    self:noteHardcover()
+end
+
+function ReaderCloudSync:noteHardcover()
     require("hardcover").note(self.ui.doc_settings, self.id, self:getPlace().percent)
 end
 
@@ -257,6 +263,7 @@ end
 
 function ReaderCloudSync:onCloseDocument()
     self:save() -- the settings are only saved after this, when it's too late
+    self:noteHardcover()
     self.closed = true
     self.ready = false
     UIManager:unschedule(self.save_func)

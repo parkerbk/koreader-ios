@@ -14,6 +14,7 @@ screen steps aside while one of KOReader's own widgets is above it, and comes
 back when that closes. `update()` sends a fresh snapshot.
 --]]
 
+local Blitbuffer = require("ffi/blitbuffer")
 local Geom = require("ui/geometry")
 local NativeBridge = require("ui/nativebridge")
 local UIManager = require("ui/uimanager")
@@ -61,7 +62,13 @@ function NativeScreen:init()
     self.stack_func = function() self:updateVisibility() end
 end
 
-function NativeScreen:paintTo() end
+--- A cover hides all of KOReader's own drawing, so there's none under it: a blank
+-- page, which nothing of can show through or at an edge.
+function NativeScreen:paintTo(bb)
+    if self.covers_fullscreen then
+        bb:paintRect(0, 0, bb:getWidth(), bb:getHeight(), Blitbuffer.COLOR_WHITE)
+    end
+end
 
 function NativeScreen:update()
     -- A hidden screen gets its snapshot when it comes back.
@@ -102,6 +109,10 @@ function NativeScreen:updateVisibility()
     local on_top = self:isOnTop()
     if on_top == self.sheet_visible then return end
     self.sheet_visible = on_top
+    if self.is_cover then
+        self.covers_fullscreen = on_top
+        UIManager:setDirty("all", "ui")
+    end
     if on_top then
         self:update()
     end

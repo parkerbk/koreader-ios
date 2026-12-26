@@ -709,9 +709,11 @@ function NativeLibrary:init()
     self.refresh_func = function() self:refresh() end
     self.scan_func = function() self:scanNext() end
     self.details_func = function() if not self.closed then self:takeDetails() end end
-    require("apps/filemanager/catalogs"):start(self.getBooksDir, function()
+    self.catalogs = require("apps/filemanager/catalogs")
+    self.catalogs:start(self.getBooksDir, function()
         self:refreshSoon()
     end)
+    self.catalogs_func = function() if not self.closed then self.catalogs:sendServers() end end
     NativeScreen.listen("covers", function(_, values) self:onCoverMade(values.id, values.ok) end)
     self.send_func = function()
         self.send_scheduled = false
@@ -728,8 +730,11 @@ function NativeLibrary:init()
         end
     end
     self.stack_func = function()
+        local was_visible = self.sheet_visible
         self:updateVisibility()
         if self.closed then return end
+        -- KOReader's own menu, which has catalogs too, may have been above it.
+        if self.sheet_visible and not was_visible then self.catalogs_func() end
         if not self.sheet_visible and not require("apps/filemanager/filemanager").instance then
             self:close() -- a book is open
         elseif self.sheet_visible and NativeLibrary.loaded then
@@ -831,11 +836,14 @@ function NativeLibrary:onShow()
     CloudSync:listen(self.cloud_func)
     -- The screen appears with what it had, and catches up a moment later.
     UIManager:nextTick(self.refresh_func)
+    -- Later: the file browser and its plugins aren't up yet.
+    UIManager:nextTick(self.catalogs_func)
 end
 
 function NativeLibrary:onCloseWidget()
     self:stopScan()
     UIManager:unschedule(self.refresh_func)
+    UIManager:unschedule(self.catalogs_func)
     UIManager:unschedule(self.send_func)
     CloudSync:unlisten(self.cloud_func)
     if NativeLibrary.instance == self then

@@ -30,6 +30,11 @@ struct CatalogRef: Hashable {
     var key: String { [server.url, url, search ?? ""].joined(separator: "\n") }
 }
 
+extension CatalogRef {
+    /// A catalog's first page.
+    init(_ server: CatalogServer) { self.init(server: server, title: server.title, url: server.url) }
+}
+
 struct CatalogEntry: Decodable, Identifiable, Hashable {
     struct Format: Decodable, Identifiable, Hashable {
         var id: Int
@@ -93,6 +98,7 @@ final class CatalogModel {
         case busy, done(String), failed(String)
     }
 
+    /// Lua sends them whenever the library comes up.
     private(set) var servers: [CatalogServer] = []
     /// The OPDS plugin is on.
     private(set) var isEnabled = false
@@ -105,8 +111,6 @@ final class CatalogModel {
         pages[ref.key] = page
         return page
     }
-
-    func list() { send("list") }
 
     func load(_ ref: CatalogRef) {
         let page = page(ref)
@@ -326,18 +330,22 @@ final class CatalogActions {
     var toDelete: CatalogServer?
 }
 
-/// On the Shelves tab, which asks for the list: an empty section never appears.
-struct CatalogsSection: View {
+/// On the Shelves tab and in the sidebar, each with its own kind of row.
+struct CatalogsSection<Row: View>: View {
     private let model = CatalogModel.shared
-    let actions: CatalogActions
+    private let actions: CatalogActions
+    private let row: (CatalogServer) -> Row
+
+    init(actions: CatalogActions, @ViewBuilder row: @escaping (CatalogServer) -> Row) {
+        self.actions = actions
+        self.row = row
+    }
 
     var body: some View {
         Section {
             if model.isEnabled {
                 ForEach(model.servers) { server in
-                    NavigationLink(value: CatalogRef(server: server, title: server.title, url: server.url)) {
-                        Label(server.title, systemImage: "globe")
-                    }
+                    row(server)
                     .swipeActions {
                         Button("Delete", systemImage: "trash", role: .destructive) { actions.toDelete = server }
                         Button("Edit", systemImage: "pencil") { actions.form = .edit(server) }
@@ -359,14 +367,13 @@ struct CatalogsSection: View {
     }
 }
 
-/// The form and the question the section opens. They go on the list around it:
-/// on a section, they'd be on each of its rows.
+/// The form and the question the section opens. They go on the whole library: on a
+/// section, they'd be on each of its rows.
 struct CatalogSheets: ViewModifier {
     @Bindable var actions: CatalogActions
 
     func body(content: Content) -> some View {
         content
-            .onAppear { CatalogModel.shared.list() }
             .sheet(item: $actions.form) { CatalogForm(server: $0.server) }
             .confirmationDialog("Delete Catalog?",
                                 isPresented: Binding { actions.toDelete != nil } set: { if !$0 { actions.toDelete = nil } },

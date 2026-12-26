@@ -483,6 +483,7 @@ private enum LibrarySection: Hashable {
     case shelves
     case kind(Shelf.Kind)
     case shelf(Shelf.Ref)
+    case catalog(CatalogRef)
 }
 
 struct LibraryView: View {
@@ -501,6 +502,11 @@ struct LibraryView: View {
         .overlay { openingOverlay }
         .sheet(item: $actions.shown) { BookCard(path: $0.path).environment(model) }
         .sheet(isPresented: $actions.showsHardcover) { HardcoverSettingsView() }
+        .modifier(CatalogSheets(actions: actions.catalogs))
+        .onChange(of: CatalogModel.shared.servers) { _, servers in
+            // The one on screen was changed or deleted.
+            if case .catalog(let ref) = section, !servers.contains(ref.server) { section = .home }
+        }
         .sheet(item: $actions.toEdit) { EditDetailsView(book: $0).environment(model) }
         .confirmationDialog(
             "Delete “\(actions.toDelete?.title ?? "")”?",
@@ -558,7 +564,7 @@ struct LibraryView: View {
     private var tabSelection: Binding<LibrarySection> {
         Binding {
             switch section {
-            case .kind, .shelf: .shelves
+            case .kind, .shelf, .catalog: .shelves
             default: section
             }
         } set: { section = $0 }
@@ -587,6 +593,9 @@ struct LibraryView: View {
                     }
                     Button("New Collection", systemImage: "plus") { actions.newCollection(nil) }
                 }
+                CatalogsSection(actions: actions.catalogs) { server in
+                    Label(server.title, systemImage: "globe").tag(LibrarySection.catalog(CatalogRef(server)))
+                }
             }
             .navigationTitle("Library")
         } detail: {
@@ -598,6 +607,7 @@ struct LibraryView: View {
                 case .shelves: ShelvesView(kind: .series)
                 case .kind(let kind): ShelvesView(kind: kind)
                 case .shelf(let ref): BooksView(title: model.shelf(ref)?.title ?? ref.name, source: .shelf(ref))
+                case .catalog(let ref): CatalogPageView(ref: ref)
                 }
             }
             .id(section)
@@ -659,6 +669,7 @@ final class LibraryActions {
     var toEdit: LibraryBook?
     var isImporting = false
     var showsHardcover = false
+    let catalogs = CatalogActions()
     var naming: NewCollection?
     var newName = ""
 
@@ -773,6 +784,9 @@ private struct LibraryToolbar: ToolbarContent {
                 Button("Add Books…", systemImage: "plus") { actions.add() }
                 Button("Add Folder from Files…", systemImage: "folder.badge.plus") { model.send("add_cloud_folder") }
                 Button("New Collection…", systemImage: "bookmark") { actions.newCollection(nil) }
+                if CatalogModel.shared.isEnabled {
+                    Button("Add Catalog…", systemImage: "globe") { actions.catalogs.form = .new }
+                }
                 Button("Look for New Books", systemImage: "arrow.clockwise") { model.send("reload") }
                 Divider()
                 Button("Reading Stats", systemImage: "chart.bar") { model.send("stats") }
@@ -1335,7 +1349,6 @@ private struct StackCell: View {
 private struct ShelfKindsView: View {
     @Environment(LibraryModel.self) private var model
     @Environment(LibraryActions.self) private var actions
-    @State private var catalogs = CatalogActions()
 
     var body: some View {
         List {
@@ -1347,9 +1360,10 @@ private struct ShelfKindsView: View {
                     }
                 }
             }
-            CatalogsSection(actions: catalogs)
+            CatalogsSection(actions: actions.catalogs) { server in
+                NavigationLink(value: CatalogRef(server)) { Label(server.title, systemImage: "globe") }
+            }
         }
-        .modifier(CatalogSheets(actions: catalogs))
         .navigationTitle("Shelves")
         .toolbar { LibraryToolbar(model: model, actions: actions) }
     }

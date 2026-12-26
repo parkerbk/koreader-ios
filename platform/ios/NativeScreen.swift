@@ -247,6 +247,7 @@ private final class CoverScreenHost: NativeScreenHost {
     override func setDark(_ dark: Bool) {
         self.dark = dark
         controller?.overrideUserInterfaceStyle = dark ? .dark : .light
+        container?.overrideUserInterfaceStyle = dark ? .dark : .light
     }
 
     override func setVisible(_ visible: Bool) {
@@ -274,6 +275,10 @@ private final class CoverScreenHost: NativeScreenHost {
         let sink = CoverRootView(frame: root.view.bounds)
         sink.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         sink.isHidden = true
+        // Nothing of the page below may come through, whatever SwiftUI leaves clear.
+        sink.backgroundColor = .systemBackground
+        sink.isOpaque = true
+        sink.overrideUserInterfaceStyle = dark ? .dark : .light
         let host = UIHostingController(rootView: screen.makeView())
         host.overrideUserInterfaceStyle = dark ? .dark : .light
         host.view.frame = sink.bounds
