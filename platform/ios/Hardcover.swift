@@ -623,6 +623,8 @@ private struct HardcoverSearchView: View {
     @State private var found: [HardcoverBook]?
     @State private var problem: String?
     @State private var linking: Int?
+    /// Counts searches: one that's overtaken by the next has nothing to say.
+    @State private var latest = 0
 
     var body: some View {
         NavigationStack {
@@ -679,15 +681,19 @@ private struct HardcoverSearchView: View {
 
     /// The first of these to find anything: a book's number, then its names.
     private func search(_ texts: [String]) async {
+        latest += 1
+        let number = latest
         found = nil
         problem = nil
         do {
             var books: [HardcoverBook] = []
             for text in texts where books.isEmpty && !text.trimmingCharacters(in: .whitespaces).isEmpty {
                 books = try await hardcover.search(text)
+                guard number == latest else { return }
             }
             found = books
         } catch {
+            guard number == latest else { return }
             problem = error.localizedDescription
         }
     }
