@@ -196,6 +196,7 @@ if isIOS then
         bool ko_ios_is_phone(void);
         double ko_ios_get_screen_scale(void);
         void ko_ios_fit_root_view(void);
+        bool ko_ios_fit_scale(void);
         void ko_ios_location_start(void);
         int ko_ios_location_poll(double *latitude, double *longitude, double *altitude, int *has_altitude);
     ]]
@@ -626,6 +627,9 @@ function Device:watchIOSWindowSize()
     local pixel_w, pixel_h = self:getIOSWindowPixels()
     if SDL.applyIOSSafeArea(pixel_w, pixel_h) then
         self:onWindowResized(nil, nil, self.input)
+    elseif not SDL.isInIOSBackground() and ffi.C.ko_ios_fit_scale() then
+        self:refreshIOSRenderer()
+        self.screen:refreshFull(0, 0, self.screen:getWidth(), self.screen:getHeight())
     end
     UIManager:scheduleIn(2, self.window_size_watch)
 end

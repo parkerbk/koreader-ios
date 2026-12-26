@@ -122,7 +122,9 @@ new device class, to keep the diff against upstream small.
   screen, which can change on a fold, updates the
   renderer directly, and a
   2 s watch catches a rotation with no event; otherwise the renderer clips at
-  the old size and leaves a black bar. KOReader's own rotation setting rotates the content inside
+  the old size and leaves a black bar. The Duo's cover is 3x and its inner screen
+  2.8x (1878 x 2670 pixels), so the scale has to follow a fold: up to build 27 it
+  didn't, and a page opened on the cover filled 94 % of the inner screen. KOReader's own rotation setting rotates the content inside
   the window and shouldn't be combined with device rotation.
 - **Night mode**: blitbuffer stays non-inverted; `_render` XOR-inverts the
   dirty region into a scratch buffer right before the texture upload.

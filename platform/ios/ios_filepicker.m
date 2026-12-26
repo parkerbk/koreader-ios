@@ -238,37 +238,48 @@ void ko_ios_get_window_pixels(int *out_w, int *out_h) {
     *out_h = (int)lround(size.height * scale);
 }
 
-/* After a few rotations SDL's view can stay at the old size while its window
- * has moved on, which leaves a black bar: rendering is cut off at the old size. */
-void ko_ios_fit_root_view(void) {
-    void (^fit)(void) = ^{
+static void on_main(void (^block)(void)) {
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_sync(dispatch_get_main_queue(), block);
+    }
+}
+
+/* SDL sets the Metal layer's scale when it creates its view, which is the root
+ * view, but the Duo's screens differ: 3 on the cover, 2.8 inside. Left alone,
+ * drawing and touches stop lining up after a fold, with the page at a fraction
+ * of the screen. Returns whether it had to change. */
+bool ko_ios_fit_scale(void) {
+    __block bool changed = false;
+    on_main(^{
         UIWindow *win = ko_ios_main_window();
         UIView *view = win.rootViewController.view;
-        if (!view) {
-            return;
+        CGFloat scale = win.screen.nativeScale;
+        if (scale > 0 && [view.layer isKindOfClass:NSClassFromString(@"CAMetalLayer")]
+            && view.layer.contentsScale != scale) {
+            view.layer.contentsScale = scale;
+            [view setNeedsLayout];
+            [view layoutIfNeeded];
+            changed = true;
         }
-        if (!CGRectEqualToRect(view.frame, win.bounds)) {
+    });
+    return changed;
+}
+
+/* After a few rotations SDL's view can stay at the old size while its window
+ * has moved on, which leaves a black bar: rendering is cut off at the old size.
+ * Not for use at any time: SDL moves the view itself to make room for the keyboard. */
+void ko_ios_fit_root_view(void) {
+    on_main(^{
+        UIWindow *win = ko_ios_main_window();
+        UIView *view = win.rootViewController.view;
+        if (view && !CGRectEqualToRect(view.frame, win.bounds)) {
             view.frame = win.bounds;
             [view layoutIfNeeded];
         }
-        /* SDL sets the Metal layer's scale when it creates the view, but the
-         * Duo's screens can differ. Left alone, drawing and touches stop lining up
-         * after a fold, with the page at a fraction of the screen. */
-        CGFloat scale = win.screen.nativeScale;
-        for (UIView *subview in view.subviews) {
-            if ([subview.layer isKindOfClass:NSClassFromString(@"CAMetalLayer")]
-                && subview.layer.contentsScale != scale) {
-                subview.layer.contentsScale = scale;
-                [subview setNeedsLayout];
-                [subview layoutIfNeeded];
-            }
-        }
-    };
-    if ([NSThread isMainThread]) {
-        fit();
-    } else {
-        dispatch_sync(dispatch_get_main_queue(), fit);
-    }
+    });
+    ko_ios_fit_scale();
 }
 
 /* The folders holding the fonts iOS comes with, joined with semicolons. Their
