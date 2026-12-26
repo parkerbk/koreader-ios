@@ -69,6 +69,8 @@ targets:
         type: file
       - path: platform/ios/NativeList.swift
         type: file
+      - path: platform/ios/ScrollList.swift
+        type: file
       - path: platform/ios/EditMenu.swift
         type: file
       - path: platform/ios/GotoSheet.swift

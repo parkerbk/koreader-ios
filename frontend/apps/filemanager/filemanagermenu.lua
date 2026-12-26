@@ -453,6 +453,7 @@ To:
 
     if Device:hasNativeMenu() then
         self.menu_items.native_library = require("apps/filemanager/nativelibrary").genMenuItem(self.ui)
+        self.menu_items.scroll_lists = require("ui/widget/scrolllist").genMenuItem(self.ui)
     end
     self.menu_items.show_filter = self:getShowFilterMenuTable()
     self.menu_items.sort_by = self:getSortingMenuTable()

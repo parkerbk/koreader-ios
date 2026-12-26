@@ -12,6 +12,7 @@ local order = {
     },
     filemanager_settings = {
         "native_library", -- if Device:hasNativeMenu()
+        "scroll_lists", -- if Device:hasNativeMenu()
         "----------------------------",
         "filemanager_display_mode",
         "filebrowser_settings",

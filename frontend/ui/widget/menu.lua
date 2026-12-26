@@ -1072,6 +1072,7 @@ function Menu:updatePageInfo(select_number)
         self.page_info_last_chev:hide()
         self.page_return_arrow:showHide(self.onReturn ~= nil)
     end
+    if Device:hasNativeMenu() then require("ui/widget/scrolllist").update(self) end
 end
 
 function Menu:updateItems(select_number, no_recalculate_dimen)
@@ -1317,9 +1318,38 @@ function Menu:setupItemHeights()
 end
 
 function Menu:onScreenResize(dimen)
+    -- As wide or as high as the screen was, it stays so.
+    local old_w, old_h = self.screen_w, self.screen_h
+    local new_w, new_h = Screen:getWidth(), Screen:getHeight()
+    if self.width == old_w then self.width = new_w end
+    if self.height == old_h then self.height = new_h end
+    local title_bar = self.custom_title_bar
+    if title_bar and title_bar.width == old_w and new_w ~= old_w then
+        title_bar.width = new_w
+        -- setTitle() may have changed only the widget.
+        title_bar.title = title_bar.title_widget and title_bar.title_widget.text or title_bar.title
+        title_bar:clear()
+        title_bar:init()
+    end
+    -- init() starts over, at the first page of the list that's open.
+    local first_item = (self.page - 1) * (self.perpage or 0) + 1
+    local item_table_stack, paths = self.item_table_stack, self.paths
     self:init()
+    if not self.path_items then -- not FileChooser, which finds its own way back
+        self.item_table_stack, self.paths = item_table_stack, paths
+        if first_item > 1 and not self.items_max_lines then
+            self.page = self:getPageNumber(first_item)
+            self:updateItems(1, true)
+        end
+    end
     return false
 end
+
+-- The scrolling list over the rows has its own colors.
+function Menu:onSetNightMode()
+    if Device:hasNativeMenu() then require("ui/widget/scrolllist").update(self) end
+end
+Menu.onToggleNightMode = Menu.onSetNightMode
 
 function Menu:onSetRotationMode(rotation)
     if self._recreate_func and rotation ~= nil and rotation ~= Screen:getRotationMode() then
