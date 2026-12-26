@@ -82,6 +82,9 @@ struct LibraryCollection: Decodable, Identifiable, Hashable {
 
 struct LibraryDetail: Decodable, Equatable {
     let path: String
+    /// The book itself, whatever its file is called, and its number.
+    var id: String?
+    var isbn: String?
     var description: String?
     var language: String?
     var size: Double?
@@ -497,6 +500,7 @@ struct LibraryView: View {
         .environment(actions)
         .overlay { openingOverlay }
         .sheet(item: $actions.shown) { BookCard(path: $0.path).environment(model) }
+        .sheet(isPresented: $actions.showsHardcover) { HardcoverSettingsView() }
         .sheet(item: $actions.toEdit) { EditDetailsView(book: $0).environment(model) }
         .confirmationDialog(
             "Delete “\(actions.toDelete?.title ?? "")”?",
@@ -654,6 +658,7 @@ final class LibraryActions {
     var toDelete: LibraryBook?
     var toEdit: LibraryBook?
     var isImporting = false
+    var showsHardcover = false
     var naming: NewCollection?
     var newName = ""
 
@@ -772,6 +777,7 @@ private struct LibraryToolbar: ToolbarContent {
                 Divider()
                 Button("Reading Stats", systemImage: "chart.bar") { model.send("stats") }
                 Button("iCloud", systemImage: "icloud") { model.send("icloud") }
+                Button("Hardcover", systemImage: "books.vertical") { actions.showsHardcover = true }
                 Button("Backup", systemImage: "externaldrive") { model.send("backup") }
                 Button("File Browser", systemImage: "folder") { model.send("file_browser") }
                 Button("Settings and Tools", systemImage: "gearshape") { model.send("menu") }
@@ -1442,6 +1448,10 @@ private struct BookCard: View {
                         header(book)
                         buttons(book)
                         if let text = detail?.description { blurb(text) }
+                        if let id = detail?.id {
+                            HardcoverRow(id: id, title: book.title, author: book.authors?.first, isbn: detail?.isbn,
+                                         progress: .init(status: book.status.rawValue, percent: book.progress, rating: book.rating ?? 0))
+                        }
                         facts(book)
                     }
                     .padding(20)

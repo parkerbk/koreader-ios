@@ -238,6 +238,7 @@ ReaderCloudSync.onAnnotationsModified = ReaderCloudSync.onPageUpdate
 -- On closing, and when the app goes to the background.
 function ReaderCloudSync:onSaveSettings()
     self:save()
+    require("hardcover").note(self.ui.doc_settings, self.id, self:getPlace().percent)
 end
 
 function ReaderCloudSync:onAppForeground()

@@ -21,6 +21,7 @@ local DocSettings = require("docsettings")
 local DocumentRegistry = require("document/documentregistry")
 local Event = require("ui/event")
 local NativeBridge = require("ui/nativebridge")
+local Hardcover = require("hardcover")
 local NativeScreen = require("ui/widget/nativescreen")
 local ReadCollection = require("readcollection")
 local ReadHistory = require("readhistory")
@@ -944,8 +945,11 @@ function events:describe(values)
         edit[key] = BookDetails.plain(key, props[key])
         custom[key] = edit[key] ~= BookDetails.plain(key, original[key]) or nil
     end
+    local doc_props = BookList.hasBookBeenOpened(path) and BookList.getDocSettings(path):readSetting("doc_props")
     self.detail = {
         path = path,
+        id = NativeLibrary.files[path] and NativeLibrary.files[path].id,
+        isbn = Hardcover.getISBN(props.identifiers or doc_props and doc_props.identifiers),
         edit = edit,
         edited = next(custom) and true or nil,
         custom_cover = DocSettings:findCustomCoverFile(path) and true or nil,
@@ -976,6 +980,7 @@ function events:set_status(values)
     end
     CloudSync:noteStatus(NativeLibrary.files[path].id, values.status,
         (BookList.getDocSettings(path):readSetting("summary") or {}).rating)
+    Hardcover.note(BookList.getDocSettings(path), NativeLibrary.files[path].id)
     self:bookChanged(path)
 end
 
@@ -987,6 +992,7 @@ function events:set_rating(values)
     filemanagerutil.saveSummary(settings, summary)
     BookList.setBookInfoCacheProperty(values.path, "rating", values.rating)
     CloudSync:noteStatus(NativeLibrary.files[values.path].id, summary.status, summary.rating)
+    Hardcover.note(settings, NativeLibrary.files[values.path].id)
     self:bookChanged(values.path)
 end
 

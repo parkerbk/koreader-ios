@@ -211,6 +211,7 @@ private final class CatalogPictures: NSObject, URLSessionTaskDelegate, @unchecke
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpMaximumConnectionsPerHost = 4
         configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 60
         return URLSession(configuration: configuration)
     }()
 
@@ -227,8 +228,7 @@ private final class CatalogPictures: NSObject, URLSessionTaskDelegate, @unchecke
         if let login = server?.login, let home = URL(string: server?.url ?? ""), Self.isSameServer(home, url) {
             request.setValue(login, forHTTPHeaderField: "Authorization")
         }
-        guard let (data, response) = try? await session.data(for: request, delegate: self), data.count <= Self.largest,
-              (response as? HTTPURLResponse).map({ $0.statusCode == 200 }) ?? true,
+        guard let data = try? await receive(request),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -238,6 +238,26 @@ private final class CatalogPictures: NSObject, URLSessionTaskDelegate, @unchecke
         let image = UIImage(cgImage: small)
         cache.setObject(image, forKey: "\(address)@\(pixels)" as NSString, cost: small.bytesPerRow * small.height)
         return image
+    }
+
+    /// Stops as soon as it's too much for a cover, whatever the server says.
+    private func receive(_ request: URLRequest) async throws -> Data? {
+        let (bytes, response) = try await session.bytes(for: request, delegate: self)
+        guard (response as? HTTPURLResponse).map({ $0.statusCode == 200 }) ?? true,
+              response.expectedContentLength <= Int64(Self.largest) else {
+            bytes.task.cancel()
+            return nil
+        }
+        var data = Data()
+        data.reserveCapacity(max(0, Int(response.expectedContentLength)))
+        for try await byte in bytes {
+            data.append(byte)
+            if data.count > Self.largest {
+                bytes.task.cancel()
+                return nil
+            }
+        }
+        return data
     }
 
     /// The login goes to the catalog's own server only.
@@ -255,7 +275,7 @@ private final class CatalogPictures: NSObject, URLSessionTaskDelegate, @unchecke
     }
 }
 
-private struct CatalogCover: View {
+struct CatalogCover: View {
     let entry: CatalogEntry
     let width: CGFloat
     var isLarge = false

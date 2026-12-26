@@ -14,6 +14,7 @@ local DocumentRegistry = require("document/documentregistry")
 local NativeScreen = require("ui/widget/nativescreen")
 local ffi = require("ffi")
 local ffiUtil = require("ffi/util")
+local isOwn = require("apps/filemanager/catalogorigin")
 local json = require("json")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
@@ -30,17 +31,13 @@ local GUTENBERG_SEARCH = "https://www.gutenberg.org/ebooks/search.opds/?query=%s
 
 local Catalogs = {
     browsers = {}, -- catalog's address -> the plugin's browser, with its cookies and login
-    items = {}, -- number -> { browser, item, links, root }, what a book in a list was
+    items = {}, -- number -> { browser, item, links }, what a book in a list was
     downloads = {}, -- number of an item -> "busy", or the file
 }
 
 local function clean(value)
     if type(value) ~= "string" or value == "" then return end
     return util.fixUtf8(value, "�")
-end
-
-local function getHost(address)
-    return (require("socket.url").parse(address) or {}).host
 end
 
 local function send(values)
@@ -96,7 +93,17 @@ function Catalogs:getBrowser(server)
             if not this.has_feed then this.failure = this.failure or text end
         end
         -- Shared by all lists of the catalog, each of which has a browser over this one.
-        browser:getHttpClient()
+        -- Everything the catalog asks for goes through here. Its login is for its own
+        -- server, wherever the links in its feeds lead.
+        local client = browser:getHttpClient()
+        browser.http_client = {
+            request = function(_, request)
+                if not isOwn(request.url, server.url) then
+                    request.username, request.password = nil, nil
+                end
+                return client:request(request)
+            end,
+        }
         browser:getCatalogCache()
         self.browsers[server.url] = browser
     end
@@ -135,12 +142,12 @@ local function getLinks(browser, item)
     return links
 end
 
-function Catalogs:describe(browser, item, root)
+function Catalogs:describe(browser, item)
     local links = getLinks(browser, item)
     local is_book = links[1] or item.thumbnail or item.image or #(item.acquisitions or {}) > 0
     if not is_book and not item.url then return end
     local id = #self.items + 1
-    self.items[id] = { browser = browser, item = item, links = links, root = root }
+    self.items[id] = { browser = browser, item = item, links = links }
     local formats = {}
     for i, link in ipairs(links) do
         local count = 0
@@ -189,7 +196,7 @@ function events:fetch(values)
         if browser.failure then return fail(browser.failure) end
         local entries = {}
         for _, item in ipairs(list) do
-            local entry = self:describe(browser, item, server.url)
+            local entry = self:describe(browser, item)
             if entry then table.insert(entries, entry) end
         end
         send{ page = {
@@ -250,14 +257,12 @@ function events:download(values)
         local file, err = io.open(part, "wb")
         if not file then return fail(err) end
         local block_timeout, total_timeout = socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
-        -- The login is for the catalog's own server, wherever its links lead.
-        local is_own = getHost(link.href) == getHost(entry.root)
         local code, _headers, status = browser:getHttpClient():request{
             url = link.href,
             headers = { ["Accept-Encoding"] = "identity" },
             sink = ltn12.sink.file(file),
-            username = is_own and browser.root_catalog_username or nil,
-            password = is_own and browser.root_catalog_password or nil,
+            username = browser.root_catalog_username,
+            password = browser.root_catalog_password,
         }
         socketutil:reset_timeout()
         if code ~= 200 then
