@@ -24,7 +24,7 @@ void ko_ios_goto_close(void);
 int32_t ko_ios_goto_poll(int32_t *number, char *text, int32_t cap);
 ]]
 
-local EV_SLIDE, EV_SUBMIT, EV_PIN, EV_GOTO_PINNED, EV_BACK, EV_DISMISSED, EV_STEP = 1, 2, 3, 4, 5, 6, 7
+local EV_SLIDE, EV_SUBMIT, EV_PIN, EV_GOTO_PINNED, EV_BACK, EV_DISMISSED, EV_STEP, EV_PAGES = 1, 2, 3, 4, 5, 6, 7, 8
 local TEXT_CAP = 256
 
 local ReaderNativeGoto = WidgetContainer:extend{
@@ -142,6 +142,9 @@ function ReaderNativeGoto:handleGotoEvent(event, number, text)
         goto_module:onGoToPinnedPage()
     elseif event == EV_BACK then
         self:gotoPage(self.start_page)
+    elseif event == EV_PAGES then
+        self:close()
+        self.ui:handleEvent(Event:new("ShowPageBrowser"))
     elseif event == EV_DISMISSED then
         self:close(true)
     end

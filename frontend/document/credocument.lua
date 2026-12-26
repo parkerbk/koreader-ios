@@ -914,6 +914,38 @@ function CreDocument:drawCurrentViewByPage(target, x, y, rect, page)
     self:drawCurrentView(target, x, y, rect)
 end
 
+--- Draws a page of the book without going there, into a new buffer, which is the
+-- caller's to free. Returns nil if it can't be done right now.
+function CreDocument:drawPageImage(page)
+    local bb = self.buffer
+    if not bb then return end
+    local images_count, images_ratio = self._drawn_images_count, self._drawn_images_surface_ratio
+    local current = self._document:getCurrentPage()
+    local image = Blitbuffer.new(bb.w, bb.h, bb:getType())
+    -- With crengine itself, without telling the call cache.
+    self._document:gotoPage(page)
+    local first = self._document:getCurrentPage()
+    self.buffer = image
+    local ok, err = pcall(CreDocument.drawCurrentViewToBuffer, self)
+    self.buffer = bb
+    self._drawn_images_count, self._drawn_images_surface_ratio = images_count, images_ratio
+    self._document:gotoPage(current)
+    if not ok then
+        image:free()
+        logger.warn("CreDocument: can't draw page", page, err)
+        return
+    end
+    if self._document:getVisiblePageCount() == 2 then
+        -- Two pages side by side, of which this is one.
+        local width = math.floor(bb.w / 2)
+        local half = Blitbuffer.new(width, bb.h, bb:getType())
+        half:blitFrom(image, 0, 0, page > first and bb.w - width or 0, 0, width, bb.h)
+        image:free()
+        image = half
+    end
+    return image
+end
+
 function CreDocument:hintPage(pageno, zoom, rotation)
 end
 

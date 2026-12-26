@@ -22,6 +22,7 @@ private enum GotoEvent: Int32 {
     case back = 5       // back to the page the sheet opened on
     case dismissed = 6
     case step = 7       // number: pages to move by (-1 or 1)
+    case pages = 8      // to the grid of all pages
 }
 
 private struct QueuedGotoEvent: Sendable {
@@ -133,6 +134,11 @@ struct GotoView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", systemImage: "xmark") {
                         GotoHost.shared.dismissByUser()
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button("All pages", systemImage: "square.grid.3x3") {
+                        post(.pages)
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
