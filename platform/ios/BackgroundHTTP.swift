@@ -1,13 +1,14 @@
 //
 // BackgroundHTTP.swift
 //
-// HTTPS requests that don't hold up the app, for
+// HTTP requests that don't hold up the app, for
 // frontend/device/sdl/iossubprocess.lua. Lua starts one, asks now and then
 // whether it's done, and takes the answer. Bodies come back as files.
 //
 
 import Foundation
 import os
+import UIKit
 
 private struct HTTPOrder: Decodable {
     let url: String
@@ -49,7 +50,7 @@ private final class BackgroundHTTP: NSObject, URLSessionDownloadDelegate, @unche
     /// 0 when iOS can't do this one.
     func start(_ order: HTTPOrder, body: Data?) -> Int {
         guard let url = URL(string: order.url, encodingInvalidCharacters: false),
-              url.scheme?.lowercased() == "https", url.host() != nil else { return 0 }
+              ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else { return 0 }
         var request = URLRequest(url: url)
         request.httpMethod = order.method
         request.timeoutInterval = order.timeout
@@ -80,12 +81,15 @@ private final class BackgroundHTTP: NSObject, URLSessionDownloadDelegate, @unche
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
         // As LuaSocket does: never from HTTPS to HTTP, which would show the headers.
-        let isSecure = request.url?.scheme?.lowercased() == "https"
-        let follow = isSecure && running.withLockUnchecked { running in
+        let isSafe = request.url?.scheme?.lowercased() == "https" || response.url?.scheme?.lowercased() == "http"
+        let follow = isSafe && running.withLockUnchecked { running in
             guard let left = running[task.taskIdentifier]?.redirects, left > 0 else { return false }
             running[task.taskIdentifier]?.redirects = left - 1
             return true
         }
+        var request = request
+        // A password is for the server it was meant for.
+        if request.url?.host() != response.url?.host() { request.setValue(nil, forHTTPHeaderField: "Authorization") }
         completionHandler(follow ? request : nil)
     }
 
@@ -138,6 +142,11 @@ private final class BackgroundHTTP: NSObject, URLSessionDownloadDelegate, @unche
         case .cannotFindHost, .dnsLookupFailed: "host or service not provided, or not known"
         case .networkConnectionLost, .cancelled: "closed"
         case .notConnectedToInternet: "Network is unreachable"
+        // Plain HTTP to a server that isn't on the local network, or encryption too
+        // old for iOS. LuaSocket takes both, and checks certificates too.
+        case .appTransportSecurityRequiresSecureConnection, .secureConnectionFailed: "insecure"
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+             .serverCertificateNotYetValid: "certificate verify failed"
         default: error.localizedDescription
         }
     }
@@ -162,6 +171,15 @@ public func ko_ios_http_take(_ id: Int32) -> UnsafePointer<CChar>? {
     let json = (try? JSONEncoder().encode(answer)) ?? Data(#"{"error":"closed"}"#.utf8)
     lastAnswer = strdup(String(decoding: json, as: UTF8.self))
     return UnsafePointer(lastAnswer)
+}
+
+/// Lets the main thread do its other work for a moment, while Lua waits for an
+/// answer: native screens go on moving, and what's tapped is kept for later. The
+/// two modes are those SDL runs when it looks for events.
+@_cdecl("ko_ios_run_loop")
+public func ko_ios_run_loop(_ seconds: Double) {
+    CFRunLoopRunInMode(.defaultMode, seconds, true)
+    CFRunLoopRunInMode(CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString), 0.002, true)
 }
 
 @_cdecl("ko_ios_http_cancel")

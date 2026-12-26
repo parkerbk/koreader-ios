@@ -216,6 +216,9 @@ function socketutil.redact_request(request)
     return safe_request
 end
 
+-- Sinks that show how far a download is, so that they need the data as it comes.
+socketutil.progress_sinks = setmetatable({}, { __mode = "k" })
+
 function socketutil.chainSinkWithProgressCallback(sink, progressCallback)
     if sink == nil or progressCallback == nil then
         return sink
@@ -231,7 +234,13 @@ function socketutil.chainSinkWithProgressCallback(sink, progressCallback)
         return chunk, err
     end
 
-    return ltn12.sink.chain(progress_reporter_filter, sink)
+    local chained = ltn12.sink.chain(progress_reporter_filter, sink)
+    socketutil.progress_sinks[chained] = true
+    return chained
+end
+
+if os.getenv("KO_IOS") == "1" then
+    require("device/sdl/iossubprocess"):wrapRequests()
 end
 
 return socketutil

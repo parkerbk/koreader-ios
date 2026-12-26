@@ -170,15 +170,42 @@ describe("iOS subprocesses", function()
     it("should leave other requests to LuaSocket", function()
         install()
         util.runInSubProcess(function()
-            http.request("http://a.b/")
+            http.request("ftp://a.b/")
             http.request{ url = "https://a.b/", verify = "none" }
             http.request("https://refused/")
             coroutine.wrap(function() http.request("https://a.b/") end)()
         end)
         assert.are.equal(4, blocking)
-        http.request("https://a.b/") -- not from a child
-        assert.are.equal(5, blocking)
         assert.are.equal(0, #started)
+    end)
+
+    it("should wait for requests of the app itself", function()
+        install()
+        Subprocess:wrapRequests()
+        local ok, code = http.request{ url = "http://u:p%20w@a.b/x" }
+        assert.are.equal(1, ok)
+        assert.are.equal(200, code)
+        assert.are.equal("http://a.b/x", started[1].order.url)
+        assert.are.equal("Basic " .. require("mime").b64("u:p w"), started[1].order.headers.authorization)
+        assert.are.equal(0, blocking)
+    end)
+
+    it("should leave the app's requests to LuaSocket when iOS refuses or can't show progress", function()
+        install()
+        Subprocess:wrapRequests()
+        answers[1] = '{"error":"insecure"}'
+        local request = { url = "http://a.b/", method = "POST", source = require("ltn12").source.string("body") }
+        http.request(request)
+        assert.are.equal(1, blocking)
+        assert.are.equal("body", request.source())
+        local sink = function() return 1 end
+        package.loaded["socketutil"].progress_sinks = { [sink] = true }
+        http.request{ url = "https://a.b/", sink = sink }
+        assert.are.equal(2, blocking)
+        background = true
+        http.request("https://a.b/")
+        assert.are.equal(3, blocking)
+        assert.are.equal(1, #started)
     end)
 
     it("should never block in the background", function()
@@ -191,6 +218,8 @@ describe("iOS subprocesses", function()
         end)
         background = true
         answer(1, "")
+        tick()
+        answers[2] = '{"error":"insecure"}' -- LuaSocket would have to
         tick()
         assert.are.equal("timeout", err)
         assert.are.equal(0, blocking)

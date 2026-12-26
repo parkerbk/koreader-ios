@@ -613,6 +613,11 @@ function CreDocument:getCoverPageImage()
     end
 end
 
+--- The cover as it is in the book: C data for the caller to free, and its size.
+function CreDocument:getCoverPageImageData()
+    if self:loadDocument() then return self._document:getCoverPageImageData() end
+end
+
 function CreDocument:getImageFromPosition(pos, want_frames, accept_cre_scalable_image)
     local data, size, cre_img = self._document:getImageDataFromPosition(pos.x, pos.y, accept_cre_scalable_image)
     if data and size then
@@ -2022,6 +2027,7 @@ function CreDocument:setupCallCache()
             elseif name == "getVisiblePageCount" then no_wrap = true
             elseif name == "getVisiblePageNumberCount" then no_wrap = true
             elseif name == "getCoverPageImage" then no_wrap = true
+            elseif name == "getCoverPageImageData" then no_wrap = true
             elseif name == "getDocumentFileContent" then no_wrap = true
             elseif name == "getHTMLFromXPointer" then no_wrap = true
             elseif name == "getHTMLFromXPointers" then no_wrap = true

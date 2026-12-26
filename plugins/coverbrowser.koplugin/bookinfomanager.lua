@@ -532,7 +532,10 @@ function BookInfoManager:extractBookInfo(filepath, cover_specs, pause)
             for k, v in pairs(props) do
                 dbrow[k] = v
             end
-            if cover_specs then
+            if cover_specs and cover_specs.take and cover_specs.take(document) then
+                -- The caller makes the cover. Whoever wants one from here has to extract it.
+                logger.dbg("cover taken by the caller")
+            elseif cover_specs then
                 local spec_max_cover_w = cover_specs.max_cover_w
                 local spec_max_cover_h = cover_specs.max_cover_h
                 dbrow.cover_fetched = 'Y' -- we had a try at getting a cover

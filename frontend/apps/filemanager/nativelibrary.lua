@@ -35,7 +35,11 @@ local time = require("ui/time")
 local util = require("util")
 local _ = require("gettext")
 
-ffi.cdef[[bool ko_ios_touched_within(double seconds);]]
+ffi.cdef[[
+bool ko_ios_touched_within(double seconds);
+bool ko_ios_cover_from_data(const char *id, const char *out, const void *data, size_t size);
+void ko_ios_cover_from_file(const char *id, const char *out, const char *path);
+]]
 
 -- Sharp on an iPad's large covers; Cover Browser scales it down for its own views.
 local COVER_SPECS = { max_cover_w = 600, max_cover_h = 900 }
@@ -59,6 +63,7 @@ local NativeLibrary = NativeScreen:extend{
     -- Kept between visits
     books = {}, -- path -> what the library shows of it
     files = {}, -- path -> { mtime, added }
+    covers_in_work = {}, -- path -> true while iOS makes its cover
 }
 
 local function clean(text)
@@ -455,9 +460,45 @@ function NativeLibrary:needsReading(path, file)
     if not info then return true end
     if info.in_progress and tonumber(info.in_progress) > 0 then return true end
     if info.unsupported then return false end
-    if not info.cover_fetched then return true end
+    -- iOS makes most covers (see takeCover), which the database doesn't know about.
+    if not info.cover_fetched and not self.covers_in_work[path]
+            and not lfs.attributes(coverPath(path, file), "mode") then return true end
     if info.filemtime and tonumber(info.filemtime) ~= file.mtime then return true end
     return info.has_cover and manager.isCachedCoverInvalid(info, COVER_SPECS) or false
+end
+
+--- Has iOS make the cover of a book that's being read, on a thread of its own.
+-- Returns false when that's not possible, or there's no cover.
+local function takeCover(path, file, document)
+    if file.cover_failed then return false end
+    util.makePath(covers_dir)
+    local out = coverPath(path, file)
+    local from = DocSettings:findCustomCoverFile(path) or path:lower():match("%.pdf$") and path
+    if from then
+        ffi.C.ko_ios_cover_from_file(path, out, from)
+    else
+        if not document.getCoverPageImageData then return false end
+        local data, size = document:getCoverPageImageData()
+        if not data or not size then return false end
+        local ok = ffi.C.ko_ios_cover_from_data(path, out, data, size)
+        ffi.C.free(data)
+        if not ok then return false end
+    end
+    NativeLibrary.covers_in_work[path] = true
+    return true
+end
+
+--- iOS is done with a cover. What it can't read, KOReader may.
+function NativeLibrary:onCoverMade(path, ok)
+    self.covers_in_work[path] = nil
+    local file = NativeLibrary.files[path]
+    if not file then return end
+    if ok then
+        self:bookChanged(path)
+    elseif not file.cover_failed then
+        file.cover_failed = true
+        self:readAgain(path)
+    end
 end
 
 local function saveCover(path, file)
@@ -566,7 +607,11 @@ function NativeLibrary:scanNext()
         local ok, needed = pcall(function()
             if not self:needsReading(path, file) then return false end
             self.did_read = true
-            self.getBookInfoManager():extractBookInfo(path, COVER_SPECS)
+            self.getBookInfoManager():extractBookInfo(path, {
+                max_cover_w = COVER_SPECS.max_cover_w,
+                max_cover_h = COVER_SPECS.max_cover_h,
+                take = function(document) return takeCover(path, file, document) end,
+            })
             return true
         end)
         if not ok then
@@ -583,7 +628,9 @@ function NativeLibrary:scanNext()
     if file then
         if not file.scan_failed then
             local ok, err = pcall(function()
-                saveCover(path, file)
+                if not self.covers_in_work[path] and not lfs.attributes(coverPath(path, file), "mode") then
+                    saveCover(path, file)
+                end
                 file.id = file.id or util.partialMD5(path)
             end)
             if not ok then logger.warn("nativelibrary: can't read", path, err) end
@@ -613,6 +660,7 @@ function NativeLibrary:init()
     NativeScreen.init(self)
     self.refresh_func = function() self:refresh() end
     self.scan_func = function() self:scanNext() end
+    NativeScreen.listen("covers", function(_, values) self:onCoverMade(values.id, values.ok) end)
     self.send_func = function()
         self.send_scheduled = false
         self:update()

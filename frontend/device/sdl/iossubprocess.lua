@@ -2,7 +2,7 @@
 Subprocesses on iOS, which has no fork(): the child runs inside the app.
 
 Most children wait for a server, which used to freeze the app until it answered.
-So a child runs as a coroutine, and when it makes an HTTPS request, iOS does that
+So a child runs as a coroutine, and when it makes an HTTP request, iOS does that
 in the background (platform/ios/BackgroundHTTP.swift) while the app goes on. The
 child continues once there's an answer.
 
@@ -13,6 +13,9 @@ do the requests iOS can't take over (see @{describe}).
 
 A forked child has its own copy of all variables. Here only the network timeouts
 and `socket.tcp`, which children are known to change, are kept apart.
+
+Requests made without a subprocess go through iOS too. Lua has to wait for those,
+but native screens go on meanwhile (see `ko_ios_run_loop`).
 --]]
 
 local ffi = require("ffi")
@@ -76,8 +79,12 @@ local function lowerHeaders(headers)
     return out
 end
 
+local function basicAuth(user, password)
+    return "Basic " .. (require("mime").b64(user .. ":" .. password))
+end
+
 --- What iOS needs to know to make a LuaSocket request, or nil to leave it to
--- LuaSocket: plain HTTP, which iOS refuses, and what has no counterpart there.
+-- LuaSocket, for what has no counterpart there.
 local function describe(module, reqt)
     if type(reqt.url) ~= "string" or reqt.create or reqt.proxy or package.loaded["socket.http"].PROXY
             or reqt.response_headers or reqt.verify == "none" or reqt.cafile or reqt.capath
@@ -85,9 +92,14 @@ local function describe(module, reqt)
         return
     end
     local parsed = socket_url.parse(reqt.url)
-    if not parsed or parsed.scheme ~= "https" or not parsed.host or parsed.user or reqt.user then return end
+    if not parsed or (parsed.scheme ~= "https" and parsed.scheme ~= "http") or not parsed.host then return end
     local method = reqt.method or "GET"
     local headers = lowerHeaders(reqt.headers)
+    local user, password = reqt.user or parsed.user, reqt.password or parsed.password
+    if user and password and not headers["authorization"] then
+        headers["authorization"] = basicAuth(user, socket_url.unescape(password))
+    end
+    parsed.user, parsed.password, parsed.userinfo, parsed.authority = nil, nil, nil, nil
     headers["user-agent"] = headers["user-agent"] or package.loaded["socket.http"].USERAGENT
     headers["accept-encoding"] = headers["accept-encoding"] or "identity"
     local redirects = 0
@@ -130,8 +142,8 @@ local function deliver(path, sink)
     return ok, err
 end
 
---- Makes the request for the child of `job`. The first result is false when
--- LuaSocket has to.
+--- Makes the request for the child of `job`, or for the app when that's just a
+-- table. The first result is false when LuaSocket has to.
 function Subprocess:request(job, module, reqt)
     local order = describe(module, reqt)
     if not order then return false end
@@ -150,9 +162,18 @@ function Subprocess:request(job, module, reqt)
     -- LuaSocket's "block" timeout is order.timeout. This is the end of all patience.
     local total = package.loaded["socketutil"] and package.loaded["socketutil"].total_timeout or -1
     job.deadline = total > 0 and self.now() + order.timeout + total or nil
-    coroutine.yield(WAIT)
+    if job.co then
+        coroutine.yield(WAIT)
+    else
+        while not self:takeAnswer(job) do self.sleep(0.01) end
+    end
     local answer = job.answer
     job.answer = nil
+    if answer.error == "insecure" then
+        -- Refused before anything was sent. LuaSocket isn't as strict.
+        if body then reqt.source = ltn12.source.string(body) end
+        return false
+    end
     if answer.error then
         if answer.file then os.remove(answer.file) end
         return true, nil, answer.error
@@ -173,8 +194,18 @@ function Subprocess:wrapRequest(name)
     local original = module.request
     module.request = function(reqt, body)
         local job = self.current
+        if not job then
+            -- What shows its progress has to see the data as it comes.
+            local socketutil = package.loaded["socketutil"]
+            if self.isInBackground() or type(reqt) == "table" and reqt.sink and type(socketutil) == "table"
+                    and socketutil.progress_sinks and socketutil.progress_sinks[reqt.sink] then
+                return original(reqt, body)
+            end
+            job = {}
         -- A coroutine of the child's own can't be paused from here.
-        if not job or coroutine.running() ~= job.co then return original(reqt, body) end
+        elseif coroutine.running() ~= job.co then
+            return original(reqt, body)
+        end
         local is_simple, chunks, full = type(reqt) == "string", {}, reqt
         if is_simple then
             full = { url = reqt, sink = ltn12.sink.table(chunks) }
@@ -187,13 +218,36 @@ function Subprocess:wrapRequest(name)
         local is_done, ok, code, headers, status = self:request(job, module, full)
         if not is_done then
             -- iOS ends an app whose main thread is stuck in the background.
-            if self.isInBackground() then return nil, "timeout" end
+            if job.co and self.isInBackground() then return nil, "timeout" end
             return original(reqt, body)
         end
         if ok and is_simple then ok = table.concat(chunks) end
         return ok, code, headers, status
     end
     self.wrapped[name] = module.request
+end
+
+--- Has all requests go through iOS from now on. Called once LuaSocket is loaded.
+function Subprocess:wrapRequests()
+    if not self.wrapped then return end
+    self:wrapRequest("socket.http")
+    self:wrapRequest("ssl.https")
+end
+
+--- Whether the request of `job` is over; `job.answer` then says how it went.
+function Subprocess:takeAnswer(job)
+    local answer = self.http.take(job.request)
+    if answer then
+        local ok, values = pcall(json.decode, answer)
+        job.answer = ok and values or { error = "closed" }
+    elseif job.deadline and self.now() > job.deadline then
+        self.http.cancel(job.request)
+        job.answer = { error = "timeout" }
+    else
+        return false
+    end
+    job.request = nil
+    return true
 end
 
 -- Children
@@ -211,8 +265,7 @@ end
 
 --- Runs a child until it ends or waits for an answer.
 function Subprocess:step(job, ...)
-    self:wrapRequest("socket.http")
-    self:wrapRequest("ssl.https")
+    self:wrapRequests()
     local outer, outer_values, os_exit = self.current, getPrivate(), os.exit
     if job.values then setPrivate(job.values) end
     self.current = job
@@ -239,18 +292,7 @@ end
 --- Lets a child continue if its answer has come.
 function Subprocess:poll(job)
     if job.done or self.current then return end
-    local answer = self.http.take(job.request)
-    if answer then
-        local ok, values = pcall(json.decode, answer)
-        job.answer = ok and values or { error = "closed" }
-    elseif job.deadline and self.now() > job.deadline then
-        self.http.cancel(job.request)
-        job.answer = { error = "timeout" }
-    else
-        return
-    end
-    job.request = nil
-    self:step(job)
+    if self:takeAnswer(job) then self:step(job) end
 end
 
 function Subprocess:tick()
@@ -349,6 +391,7 @@ function Subprocess.getSystem(isInBackground)
     int ko_ios_http_start(const char *json, const char *body, size_t size);
     const char *ko_ios_http_take(int id);
     void ko_ios_http_cancel(int id);
+    void ko_ios_run_loop(double seconds);
     void ko_ios_set_inline_child(int on);
     int mkstemp(char *);
     int unlink(const char *);
@@ -384,7 +427,7 @@ function Subprocess.getSystem(isInBackground)
         setInlineChild = function(on) C.ko_ios_set_inline_child(on and 1 or 0) end,
         isInBackground = isInBackground,
         schedule = function(seconds, fn) require("ui/uimanager"):scheduleIn(seconds, fn) end,
-        sleep = function(seconds) util.usleep(seconds * 1000000) end,
+        sleep = function(seconds) C.ko_ios_run_loop(seconds) end,
         now = os.time,
         log = function(fmt, ...) logger.dbg(string.format(fmt, ...)) end,
         describe = function(func)

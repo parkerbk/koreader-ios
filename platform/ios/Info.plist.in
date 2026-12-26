@@ -290,5 +290,12 @@
             </array>
         </dict>
     </array>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>KOReader uses your network to reach book servers on it, such as Calibre.</string>
 </dict>
 </plist>
