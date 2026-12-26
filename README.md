@@ -1,166 +1,124 @@
-[![KOReader](https://raw.githubusercontent.com/koreader/koreader.github.io/master/koreader-logo.png)](https://koreader.rocks)
+# KOReader for iPhone and iPad
 
-> ## iOS / iPadOS port
->
-> This is a fork of [koreader/koreader](https://github.com/koreader/koreader) with
-> an iOS / iPadOS target. It runs on iPhone and iPad, sideloaded via Xcode with a
-> free or paid Apple Developer account.
->
-> Highlights:
->
-> - Native iOS app bundle with launch screen, app icon, document types, safe-area
->   letterbox + clamping, rotation handling, night-mode invert, suspend/resume
->   refresh, single-tap event filtering.
-> - **iCloud Drive (and any other Files-app provider) folder picker**: add cloud
->   folders as KOReader folder shortcuts via iOS' native `UIDocumentPickerViewController`,
->   security-scoped bookmarks resolved on each launch.
-> - **Monolibtic build** (one ~17 MiB `libkoreader-monolibtic.dylib` instead of 30+
->   small dylibs) + **LuaJIT bytecode precompilation** at build time — cold launch on
->   a sideloaded iPhone is around 4 seconds.
-> - LuaJIT runs interpreter-only (the iOS sandbox forbids W^X without a special
->   entitlement). Builds against the iOS SDK from a macOS host via `make TARGET=ios`.
->
-> ### What you need
->
-> - **macOS** with **Xcode** installed (App Store or developer.apple.com — not the
->   Command-Line Tools alone; we need the iOS SDK).
-> - **Homebrew** (https://brew.sh).
-> - An **Apple ID** for sideloading. A free personal team gives you a 7-day cert
->   that works for personal builds; a paid Developer account gives you a 1-year
->   cert and unlocks iCloud Drive containers.
->
-> ### Quick start
->
-> ```sh
-> # Install build prereqs (one command — `make TARGET=ios xcodeproj` will
-> # also run a preflight that lists anything missing).
-> brew install autoconf automake bash binutils cmake coreutils findutils \
->     gettext gnu-getopt libtool make meson nasm ninja pkgconf sdl3 \
->     util-linux xcodegen
->
-> # Put the GNU versions of make/find/getopt/util-linux ahead of macOS' BSD ones.
-> # Add this to your shell profile or run it in the shell you'll build from:
-> export PATH="$(brew --prefix)/opt/findutils/libexec/gnubin:$(brew --prefix)/opt/gnu-getopt/bin:$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/opt/util-linux/bin:${PATH}"
->
-> # Optional but recommended: build the macOS emulator once first. KOReader's iOS
-> # build then has a host LuaJIT it can use to precompile the bundled .lua files
-> # to bytecode (knocks ~30% off boot time). Skipped silently if absent.
-> make TARGET=macos base
->
-> # Generate KOReader.xcodeproj at the repo root.
-> make TARGET=ios xcodeproj
-> open KOReader.xcodeproj
-> ```
->
-> In Xcode: **Signing & Capabilities** → check *Automatically manage signing* →
-> pick your team. Then plug in your iPhone/iPad, pick it as the Run destination,
-> and hit ⌘R. The app installs and launches.
->
-> Full instructions and a troubleshooting section live at
-> [`doc/Building_iOS.md`](doc/Building_iOS.md). The corresponding base submodule
-> is at [hezi/koreader-base-ios](https://github.com/hezi/koreader-base-ios).
+[KOReader](https://koreader.rocks) reads almost any e-book format and lets you adjust nearly everything about the page.
+This is an iOS and iPadOS version of it, with a native library, reading controls, iCloud sync and read aloud built
+around KOReader's own engine.
 
----
+<p>
+  <img src="platform/ios/screenshots/library.png" height="380" alt="The library's Home tab, with Continue Reading, today's reading goal and Next in Series">
+  <img src="platform/ios/screenshots/reader.png" height="380" alt="Reading controls over a page of Romeo and Juliet on an iPhone Duo">
+  <img src="platform/ios/screenshots/read-aloud.png" height="380" alt="Read aloud, with the current sentence marked on the page">
+  <img src="platform/ios/screenshots/fonts.png" height="380" alt="Choosing a font, with the page behind changing to match">
+</p>
 
-#### KOReader is a document viewer primarily aimed at e-ink readers.
+It's an unofficial personal project, not made or supported by the KOReader team. It started from
+[hezi/koreader-ios](https://github.com/hezi/koreader-ios), which first brought KOReader to iOS.
 
-[![AGPL Licence][badge-license]](COPYING)
-[![Latest release][badge-release]][link-gh-releases]
-[![Gitter][badge-gitter]][link-gitter]
-[![Mobileread][badge-mobileread]][link-forum]
-[![Build Status][badge-circleci]][link-circleci]
-[![Coverage Status][badge-coverage]][link-coverage]
-[![Weblate Status][badge-weblate]][link-weblate]
+**There's no public download.** It isn't on the App Store, and TestFlight builds go to internal testers only. To use it,
+[build it yourself](#build-it) with Xcode.
 
-[Download](https://github.com/koreader/koreader/releases) •
-[User guide](http://koreader.rocks/user_guide/) •
-[Wiki](https://github.com/koreader/koreader/wiki) •
-[Developer docs](http://koreader.rocks/doc/)
+## What it does
 
-## Main features
+### Library
+- Home, Books, Shelves and Search tabs, with shelves by series, author, genre, collection and folder
+- Continue Reading, and the next book in a series you're reading
+- Daily Highlights: a few past highlights from all your books, once a day
+- Edit a book's title, author, series, genres, description or cover without changing its file
+- Open books from Files, Mail, Safari or a share sheet, or add folders from iCloud Drive and other Files providers
 
-* **portable**: runs on embedded devices (Cervantes, Kindle, Kobo, PocketBook, reMarkable), Android and Linux computers. Developers can run a KOReader emulator in Linux and MacOS.
+### Reading
+- Native controls for contents, search, bookmarks and highlights, with footnotes and Wikipedia in sheets
+- Fonts, text size, margins, page backgrounds and text contrast in one Appearance sheet
+- Literata and Atkinson Hyperlegible included, alongside iOS's fonts, and you can add your own
+- Reading templates that set the colors and text weight for bright rooms, direct sun, long sessions or low light
+- Automatic night mode that follows the device, sunset or set hours
+- Swipes that follow your finger, with page curl, slide, fade or no animation, and page turns from a keyboard
+- iPhone Duo support: the page adapts as you fold and unfold, with two columns on the inner screen in landscape
 
-* **multi-format documents**: supports fixed page formats (PDF, DjVu, CBT, CBZ) and reflowable e-book formats (EPUB, FB2, Mobi, DOC, RTF, HTML, CHM, TXT). Scanned PDF/DjVu documents can also be reflowed with the built-in K2pdfopt library. [ZIP files][link-wiki-zip] are also supported for some formats.
+### Read aloud
+- Reads with iOS's built-in voices, and marks each word on the page as it's spoken
+- Optional Kokoro voices (English), downloaded in the app. These mark sentences, not words
+- Keeps going with the screen locked, with Lock Screen controls
+- Works with e-books such as EPUB, not PDFs
 
-* **full-featured reading**: multi-lingual user interface with a highly customizable reader view and many typesetting options. You can set arbitrary page margins, override line spacing and choose external fonts and styles. It has multi-lingual hyphenation dictionaries bundled into the application.
+### X-Ray and recaps
+- Select a name to see who or what it is, using only the part of the book you've read
+- Get the story so far, or a recap of earlier books in a series
+- Runs on Apple's on-device model, so the book's text stays on your device. Needs iOS 26 or later and Apple Intelligence.
+  Answers can be wrong
 
-* **integrated** with *calibre* (search metadata, receive ebooks wirelessly, browse library via OPDS), *Wallabag*, *Wikipedia*, *Google Translate* and other content providers.
+### Sync, goals and more
+- iCloud sync for books, reading position, highlights, notes and bookmarks, with no other account
+- Daily reading goal, streak and statistics
+- Continue Reading widget for the Home and Lock Screen
+- Siri, Shortcuts and Spotlight, and VoiceOver on the page
+- Backup and restore for settings, highlights and statistics (not the books themselves)
 
-* **optimized for e-ink devices**: custom UI without animation, with paginated menus, adjustable text contrast, and easy zoom to fit content or page in paged media.
+### From KOReader
+EPUB, PDF, DjVu, MOBI, FB2, CBZ and more, plus OPDS catalogs, Calibre, KOReader progress sync and plugins.
+[Storefront](https://github.com/ultimatejimmy/storefront.koplugin) is included for installing plugins and fonts.
+KOReader's [user guide](http://koreader.rocks/user_guide/) covers the rest, though its menus look different here.
 
-* **extensible**: via plugins
+## Known limits
+- **iCloud sync and the widget are new** and have had little testing on real devices. Make a backup before turning sync on.
+- PDF reflow doesn't work on iOS. PDFs otherwise display normally.
+- Plugins that include their own native code can't load, because iOS only runs code signed with the app.
+- Dictionary lookups use iOS's dictionaries, not KOReader's StarDict ones.
 
-* **fast**: on some older devices, it has been measured to have less than half the page-turn delay as the built in reading software.
+## Build it
 
-* **and much more**: look up words with StarDict dictionaries / Wikipedia, add your own online OPDS catalogs and RSS feeds, over-the-air software updates, an FTP client, an SSH server, …
+You need a Mac with **Xcode** (the full app, not only the Command Line Tools), [Homebrew](https://brew.sh), and an iPhone
+or iPad on **iOS 18 or later**.
 
-Please check the [user guide](http://koreader.rocks/user_guide/) and the [wiki][link-wiki] to discover more features and to help us document them.
+**1. Install the tools**
 
-## Screenshots
+```sh
+brew install autoconf automake bash binutils cmake coreutils findutils \
+    gettext gnu-getopt libtool make meson nasm ninja pkgconf sdl3 \
+    util-linux wget xcodegen
+export PATH="$(brew --prefix)/opt/findutils/libexec/gnubin:$(brew --prefix)/opt/gnu-getopt/bin:$(brew --prefix)/opt/make/libexec/gnubin:$(brew --prefix)/opt/util-linux/bin:${PATH}"
+```
 
-<a href="https://github.com/koreader/koreader-artwork/raw/master/koreader-menu.png"><img src="https://github.com/koreader/koreader-artwork/raw/master/koreader-menu-thumbnail.png" alt="" width="200px"></a>
-<a href="https://github.com/koreader/koreader-artwork/raw/master/koreader-footnotes.png"><img src="https://github.com/koreader/koreader-artwork/raw/master/koreader-footnotes-thumbnail.png" alt="" width="200px"></a>
-<a href="https://github.com/koreader/koreader-artwork/raw/master/koreader-dictionary.png"><img src="https://github.com/koreader/koreader-artwork/raw/master/koreader-dictionary-thumbnail.png" alt="" width="200px"></a>
+**2. Get the code and make the project**
 
-## Installation
+```sh
+git clone --recurse-submodules https://github.com/parkerbk/koreader-ios.git
+cd koreader-ios
+platform/ios/build-sherpa.sh    # the Kokoro speech engine, only needed once
+make TARGET=ios xcodeproj
+```
 
-Please follow the model specific steps for your device:
+**3. Make the signing yours**
 
-[Android](https://github.com/koreader/koreader/wiki/Installation-on-Android-devices) •
-[Cervantes](https://github.com/koreader/koreader/wiki/Installation-on-BQ-devices) •
-[Kindle](https://github.com/koreader/koreader/wiki/Installation-on-Kindle-devices) •
-[Kobo](https://github.com/koreader/koreader/wiki/Installation-on-Kobo-devices) •
-[Linux](https://github.com/koreader/koreader/wiki/Installation-on-desktop-linux) •
-[Pocketbook](https://github.com/koreader/koreader/wiki/Installation-on-PocketBook-devices) •
-[reMarkable](https://github.com/koreader/koreader/wiki/Installation-on-Remarkable)
+The project uses my team and app IDs, which won't work with your Apple account. In `platform/ios`, replace
+`com.bparker2003.koreaderios` everywhere with an ID of your own, and set `DEVELOPMENT_TEAM` in `project.yml` to your team.
+Then run `make TARGET=ios xcodeproj` again.
 
+iCloud needs a paid Apple Developer account. With a free one, also remove the three iCloud entries from
+`platform/ios/KOReader.entitlements`. That setup is untested here, and Apple makes you reinstall the app every 7 days.
 
-## Development
+**4. Run it**
 
-[Setting up a build environment](doc/Building.md) •
-[Collaborating with Git](doc/Collaborating_with_Git.md) •
-[Building targets](doc/Building_targets.md) •
-[Porting](doc/Porting.md) •
-[Developer docs](http://koreader.rocks/doc/)
+Open `KOReader.xcodeproj`, choose your device and press ⌘R. The first build takes a while, because it builds KOReader's
+libraries too.
 
-## Support
+[Building for iOS](doc/Building_iOS.md) has troubleshooting help.
 
-KOReader is developed and supported by volunteers all around the world. There are many ways you can help:
+## How it's built
 
-- [fix bugs][link-issues-bugs] and [implement new features][link-issues-features]
-- [translate the program into your language][link-weblate] or improve an existing translation
-- document lesser-known features on the [wiki][link-wiki]
-- help others with your knowledge on the [forum][link-forum]
+KOReader's Lua code and its rendering engines still open books, lay out pages and run plugins. The screens around the page
+are Swift and SwiftUI, and most of the iOS code is in [`platform/ios`](platform/ios).
 
-Right now we only support [liberapay](https://liberapay.com/KOReader) donations.
+- [iOS spec](doc/iOS_spec.md): how the port works, and why
+- [Native screens plan](doc/native-shell-plan.md): what was built, in order, and what's left
+- [KOReader developer docs](http://koreader.rocks/doc/): the core app
 
-## Contributors
+`platform/ios/update-koreader.sh` merges the latest KOReader on a new branch for testing.
 
-[![Last commit][badge-last-commit]][link-gh-commits]
-[![Commit activity][badge-commit-activity]][link-gh-insights]
+## Credits and license
 
-[badge-bountysource]:https://img.shields.io/bountysource/team/koreader/activity?color=red
-[badge-circleci]:https://circleci.com/gh/koreader/koreader.svg?style=shield
-[badge-coverage]:https://codecov.io/gh/koreader/koreader/branch/master/graph/badge.svg
-[badge-commit-activity]:https://img.shields.io/github/commit-activity/m/koreader/koreader
-[badge-gitter]:https://img.shields.io/gitter/room/koreader/koreader?color=red
-[badge-last-commit]:https://img.shields.io/github/last-commit/koreader/koreader?color=orange
-[badge-license]:https://img.shields.io/github/license/koreader/koreader
-[badge-release]:https://img.shields.io/github/release/koreader/koreader.svg
-[badge-mobileread]:https://img.shields.io/badge/forum-on_mobileread-lightgrey
-[badge-weblate]:https://hosted.weblate.org/widgets/koreader/-/koreader/svg-badge.svg
+Built on [KOReader](https://github.com/koreader/koreader) by its volunteer contributors, and on
+[hezi/koreader-ios](https://github.com/hezi/koreader-ios). If you find KOReader useful, consider
+[supporting the project](https://liberapay.com/KOReader). Please don't report problems with this version to them.
 
-[link-bountysource]:https://www.bountysource.com/teams/koreader
-[link-circleci]:https://circleci.com/gh/koreader/koreader
-[link-coverage]:https://codecov.io/gh/koreader/koreader
-[link-forum]:http://www.mobileread.com/forums/forumdisplay.php?f=276
-[link-gh-commits]:https://github.com/koreader/koreader/commits/master
-[link-gh-insights]:https://github.com/koreader/koreader/pulse
-[link-gh-releases]:https://github.com/koreader/koreader/releases
-[link-gitter]:https://gitter.im/koreader/koreader
-[link-issues-bugs]:https://github.com/koreader/koreader/issues?q=is%3Aopen+is%3Aissue+label%3Abug
-[link-issues-features]:https://github.com/koreader/koreader/issues?q=is%3Aopen+is%3Aissue+label%3Aenhancement
-[link-weblate]:https://hosted.weblate.org/engage/koreader/?utm_source=widget
-[link-wiki]:https://github.com/koreader/koreader/wiki
-[link-wiki-zip]:https://github.com/koreader/koreader/wiki/ZIP
+Licensed under the [GNU AGPL v3](COPYING), like KOReader.
