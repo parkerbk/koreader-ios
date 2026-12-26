@@ -20,6 +20,9 @@ local util = require("util")
 local ffi = require("ffi")
 
 require "ffi/posix_h"
+if os.getenv("KO_IOS") == "1" then
+    ffi.cdef[[ int pthread_attr_setstacksize(pthread_attr_t *, size_t); ]]
+end
 
 local KoptInterface = {
     ocrengine = "ocrengine",
@@ -318,6 +321,10 @@ function KoptInterface:reflowPage(doc, pageno, bbox, background)
         local attr = ffi.new("pthread_attr_t[1]")
         pthread.pthread_attr_init(attr)
         pthread.pthread_attr_setdetachstate(attr, pthread.PTHREAD_CREATE_DETACHED)
+        if os.getenv("KO_IOS") == "1" then
+            -- Threads get 512 KB there, against 8 MB on Linux.
+            pthread.pthread_attr_setstacksize(attr, 8 * 1024 * 1024)
+        end
         pthread.pthread_create(rf_thread, attr, KOPTContext.k2pdfopt.k2pdfopt_reflow_bmp, ffi.cast("void*", kc))
         pthread.pthread_attr_destroy(attr)
     else

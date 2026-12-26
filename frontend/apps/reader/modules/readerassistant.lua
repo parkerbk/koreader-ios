@@ -2,7 +2,7 @@
 X-Ray and recaps, written by Apple's on-device model (iOS only, see
 platform/ios/BookAssistant.swift). This side finds the text: never more of the
 open book than the reader has reached, and earlier books of the series only
-once they're finished.
+once they're finished. PDFs work if they have text (see @{pagedtext}).
 --]]
 
 local DataStorage = require("datastorage")
@@ -10,10 +10,12 @@ local EpubText = require("epubtext")
 local Event = require("ui/event")
 local InfoMessage = require("ui/widget/infomessage")
 local NativeScreen = require("ui/widget/nativescreen")
+local PagedText = require("pagedtext")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local ffi = require("ffi")
 local util = require("util")
+local time = require("ui/time")
 local _ = require("gettext")
 
 ffi.cdef[[
@@ -26,6 +28,7 @@ local MAX_HITS = 2000
 local MAX_PASSAGES = 24
 local FEW_PASSAGES = 5
 local MAX_NAME = 80
+local NEARBY_PAGES = 30 -- of a PDF, to look for a word in
 -- Most of KOReader's own ways to be lenient (see ReaderSearch), and whole words.
 local SEARCH_FLAGS = 0x00FF + 0x1000
 
@@ -35,7 +38,11 @@ local SEARCH_FLAGS_EXACT = 0x1000
 local ReaderAssistant = WidgetContainer:extend{}
 
 function ReaderAssistant:init()
-    if not self.ui.rolling or not ffi.C.ko_ios_assistant_available() then return end
+    if not ffi.C.ko_ios_assistant_available() then return end
+    if self.ui.paging then
+        if not self.ui.document.getPageTextBoxes then return end -- a picture
+        self.paged_text = PagedText:new{ document = self.ui.document }
+    end
     self.available = true
     self.ui.menu:registerToMainMenu(self)
     self.ui.highlight:addToHighlightDialog("08_xray", function(highlight)
@@ -73,7 +80,11 @@ function ReaderAssistant:takeName(word)
     if not self.available or not word:find("^%u") or word:find("%s") or ffi.C.ko_ios_dictionary_has(word) then
         return false
     end
-    if self.ui.document:findAllText(word:lower(), false, 0, 1, false, SEARCH_FLAGS_EXACT) then return false end
+    if self.paged_text then
+        if self.paged_text:hasWord(word:lower(), self:getLastPage(), NEARBY_PAGES) then return false end
+    elseif self.ui.document:findAllText(word:lower(), false, 0, 1, false, SEARCH_FLAGS_EXACT) then
+        return false
+    end
     self.ui.highlight:clear()
     self:showXRay(word)
     return true
@@ -86,7 +97,47 @@ function ReaderAssistant:getEnd()
     if next_page <= document:getPageCount() then return document:getPageXPointer(next_page) end
 end
 
+--- The last page on the screen of a PDF.
+function ReaderAssistant:getLastPage()
+    local pages = self.ui.view:getCurrentPageList()
+    return pages[#pages] or self.ui:getCurrentPage()
+end
+
+--- Calls `func` once the text of a PDF's pages so far has been read, which can
+-- take a few seconds in a long one.
+function ReaderAssistant:whenRead(func)
+    if not self.paged_text then return func() end
+    local message, stop
+    stop = self.paged_text:prepare(self:getLastPage(), function(step) UIManager:nextTick(step) end,
+        function() return time.to_s(time.monotonic()) end,
+        function()
+            stop = nil
+            if message then UIManager:close(message) end
+            func()
+        end)
+    if not stop then return end
+    self.stop_reading = stop
+    message = InfoMessage:new{
+        text = _("Reading the pages so far…"),
+        dismiss_callback = function() if stop then stop() end end,
+    }
+    UIManager:show(message)
+end
+
+function ReaderAssistant:onCloseDocument()
+    if self.stop_reading then self.stop_reading() end
+end
+
+function ReaderAssistant:getPagedPassages(name)
+    local passages = self.paged_text:find(name, self:getLastPage(), CONTEXT_WORDS, MAX_HITS)
+    for _, passage in ipairs(passages) do
+        passage.length = #util.splitToChars(passage.matched)
+    end
+    return passages
+end
+
 function ReaderAssistant:getPassages(name, page_end)
+    if self.paged_text then return self:getPagedPassages(name) end
     local document = self.ui.document
     local passages = {}
     for _, hit in ipairs(document:findAllText(name, true, CONTEXT_WORDS, MAX_HITS, false, SEARCH_FLAGS) or {}) do
@@ -127,10 +178,14 @@ local function pick(all)
 end
 
 function ReaderAssistant:showXRay(name)
+    self:whenRead(function() self:findXRay(name) end)
+end
+
+function ReaderAssistant:findXRay(name)
     name = name:gsub("^[%s%p]+", ""):gsub("[%s%p]+$", "")
     -- As in a play's "MERCUTIO".
     if name:find("^%u%u%u%u+$") then name = name:sub(1, 1) .. name:sub(2):lower() end
-    local page_end = self:getEnd()
+    local page_end = not self.paged_text and self:getEnd()
     local passages = self:getPassages(name, page_end)
     if #passages < FEW_PASSAGES then
         -- "Elizabeth Bennet" is mostly called Elizabeth.
@@ -169,7 +224,11 @@ function ReaderAssistant:showXRay(name)
         local passage = passages[values.index]
         if not passage then return end
         self.ui.link:addCurrentLocationToStack()
-        self.ui:handleEvent(Event:new("GotoXPointer", passage.xpointer, passage.xpointer))
+        if passage.xpointer then
+            self.ui:handleEvent(Event:new("GotoXPointer", passage.xpointer, passage.xpointer))
+        else
+            self.ui:handleEvent(Event:new("GotoPage", passage.page))
+        end
     end)
 end
 
@@ -201,12 +260,22 @@ local function writeText(index, text)
 end
 
 function ReaderAssistant:showRecap()
+    self:whenRead(function() self:startRecap() end)
+end
+
+--- The text of the open book, up to the end of the page.
+function ReaderAssistant:getTextSoFar()
+    if self.paged_text then return self.paged_text:getTextOfPages(1, self:getLastPage()) end
     local document = self.ui.document
     local page_end = self:getEnd()
     -- To the end of the last page, when there's no next one.
     local text = document:getTextFromXPointers(document:getPageXPointer(1),
         page_end or document:getPageXPointer(document:getPageCount()))
-    text = text and text.text or text
+    return text and text.text or text
+end
+
+function ReaderAssistant:startRecap()
+    local text = self:getTextSoFar()
     local file = type(text) == "string" and text:find("%S") and writeText(1, text)
     if not file then
         UIManager:show(InfoMessage:new{ text = _("There’s nothing to recap yet.") })
@@ -230,7 +299,7 @@ function ReaderAssistant:getEarlierBooks()
     local books = {}
     for _, book in pairs(NativeLibrary.books) do
         if book.series and book.series:lower() == series:lower() and book.series_index and book.series_index < index
-                and book.status == "complete" and book.format == "EPUB" then
+                and book.status == "complete" and (book.format == "EPUB" or book.format == "PDF") then
             table.insert(books, book)
         end
     end
@@ -238,10 +307,34 @@ function ReaderAssistant:getEarlierBooks()
     return books
 end
 
+--- All the text of a PDF that isn't open.
+local function readPdf(path)
+    local ok, text = pcall(function()
+        local pdf = require("ffi/mupdf").openDocument(path)
+        if pdf:needsPassword() then
+            pdf:close()
+            return
+        end
+        local count = pdf:getPages()
+        local result = PagedText:new{ document = {
+            getPageCount = function() return count end,
+            getPageTextBoxes = function(_, number)
+                local page = pdf:openPage(number)
+                local lines = page:getPageText()
+                page:close()
+                return lines
+            end,
+        } }:getTextOfPages(1, count)
+        pdf:close()
+        return result
+    end)
+    return ok and text and text:find("%S") and text or nil
+end
+
 function ReaderAssistant:showEarlierBooks()
     local books, files = {}, {}
     for i, book in ipairs(self:getEarlierBooks()) do
-        local text = EpubText.read(book.path)
+        local text = book.format == "PDF" and readPdf(book.path) or book.format == "EPUB" and EpubText.read(book.path)
         local file = text and writeText(i, text)
         if file then
             table.insert(books, { title = book.title, file = file })
@@ -249,7 +342,7 @@ function ReaderAssistant:showEarlierBooks()
         end
     end
     if #books == 0 then
-        UIManager:show(InfoMessage:new{ text = _("The earlier books can’t be read.") })
+        UIManager:show(InfoMessage:new{ text = _("The earlier books can’t be read. PDFs that are scans have no text.") })
         return
     end
     self:show({

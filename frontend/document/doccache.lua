@@ -11,8 +11,21 @@ local md5 = require("ffi/sha2").md5
 local util = require("util")
 
 local DHINTCOUNT = G_defaults:readSetting("DHINTCOUNT")
+local MB = 1024 * 1024
+
+--- iOS doesn't say how much memory is free the way Linux does, which left the
+-- cache at its minimum: less than one page of a PDF on a Retina display, and an
+-- error for a reflowed page. Goes by what the device has instead.
+local function calcIOSCacheSize()
+    local ffi = require("ffi")
+    ffi.cdef[[ int sysctlbyname(const char *, void *, size_t *, void *, size_t); ]]
+    local memory, size = ffi.new("uint64_t[1]"), ffi.new("size_t[1]", 8)
+    if ffi.C.sysctlbyname("hw.memsize", memory, size, nil, 0) ~= 0 then return 96 * MB end
+    return math.min(256 * MB, math.max(96 * MB, math.floor(tonumber(memory[0]) / 24)))
+end
 
 local function calcCacheMemSize()
+    if os.getenv("KO_IOS") == "1" then return calcIOSCacheSize() end
     local min = G_defaults:readSetting("DGLOBAL_CACHE_SIZE_MINIMUM")
     local max = G_defaults:readSetting("DGLOBAL_CACHE_SIZE_MAXIMUM")
     local memfree, _ = util.calcFreeMem() or 0, 0
@@ -55,6 +68,8 @@ local DocCache = Cache:new{
     enable_eviction_cb = true,
     disk_cache = true,
     cache_path = DataStorage:getDataDir() .. "/cache/",
+    -- As much storage as memory, except on iOS, where the memory is for big pages.
+    disk_size = os.getenv("KO_IOS") == "1" and 64 * MB or nil,
 }
 
 function DocCache:serialize(doc_path)
@@ -103,7 +118,7 @@ function DocCache:serialize(doc_path)
     end
 
     -- Allocate the same amount of storage to the disk cache than the memory cache
-    while cached_size > self.size do
+    while cached_size > (self.disk_size or self.size) do
         -- discard the least recently used cache
         local discarded = table.remove(sorted_caches)
         if discarded then

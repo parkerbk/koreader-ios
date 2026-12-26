@@ -146,7 +146,7 @@ function ReaderNativeBars:update()
         time_left = self:timeLeftText(pageno),
         bookmarked = ui.view.dogear_visible and true or false,
         night = G_reader_settings:isTrue("night_mode"),
-        read_aloud = ui.rolling and ui.readaloud and READ_ALOUD[ui.readaloud:getState()],
+        read_aloud = ui.readaloud and ui.readaloud.source and READ_ALOUD[ui.readaloud:getState()],
     }
     ffi.C.ko_ios_bars_update(json.encode(snapshot))
 end
