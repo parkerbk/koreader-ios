@@ -1323,11 +1323,15 @@ function Menu:onScreenResize(dimen)
     local new_w, new_h = Screen:getWidth(), Screen:getHeight()
     if self.width == old_w then self.width = new_w end
     if self.height == old_h then self.height = new_h end
-    local title_bar = self.custom_title_bar
-    if title_bar and title_bar.width == old_w and new_w ~= old_w then
+    -- setTitle() and setSubTitle() may have changed only the title bar's widgets.
+    local title_bar = self.title_bar
+    local title = title_bar and title_bar.title_widget and title_bar.title_widget.text
+    local subtitle = title_bar and title_bar.subtitle_widget and title_bar.subtitle_widget.text
+    if title_bar and title_bar ~= self.custom_title_bar then -- init() makes another
+        self.title, self.subtitle = title or self.title, subtitle or self.subtitle
+    elseif title_bar and title_bar.width == old_w and new_w ~= old_w then
         title_bar.width = new_w
-        -- setTitle() may have changed only the widget.
-        title_bar.title = title_bar.title_widget and title_bar.title_widget.text or title_bar.title
+        title_bar.title, title_bar.subtitle = title or title_bar.title, subtitle or title_bar.subtitle
         title_bar:clear()
         title_bar:init()
     end

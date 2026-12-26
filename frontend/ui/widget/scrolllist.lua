@@ -179,19 +179,21 @@ local function send(menu, list)
         dark = G_reader_settings:isTrue("night_mode"),
     }
     if #snapshot.rows == 0 then snapshot.rows = nil end -- JSON has no empty array
+    local text = json.encode(snapshot)
+    local is_new = ScrollList.sent ~= text
+    ScrollList.sent = text
     if snapshot.key ~= list.key or menu.page ~= list.page then
         snapshot.scroll_to = (menu.page - 1) * menu.perpage
         list.key = snapshot.key
         list.page = menu.page
+        text = json.encode(snapshot)
+        is_new = true
     end
-    local text = json.encode(snapshot)
-    if ScrollList.sent == text then
+    if is_new then
+        ffi.C.ko_ios_scroll_list_show(text)
+    else
         -- Something else is new, most likely a cover.
         ffi.C.ko_ios_scroll_list_refresh()
-    else
-        ffi.C.ko_ios_scroll_list_show(text)
-        snapshot.scroll_to = nil
-        ScrollList.sent = json.encode(snapshot)
     end
 end
 

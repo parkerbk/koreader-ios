@@ -55,6 +55,10 @@ private struct ScrollBook: Decodable {
 private final class ScrollSlot {
     var image: UIImage?
     var book: ScrollBook?
+    /// It came since the list was last away.
+    @ObservationIgnored var isCurrent = false
+
+    var isWanted: Bool { image == nil || !isCurrent }
 }
 
 @MainActor
@@ -74,7 +78,10 @@ private final class ScrollListModel {
     @ObservationIgnored private var slots: [String: ScrollSlot] = [:]
     /// The rows with a cover, the one that came longest ago first.
     @ObservationIgnored private var drawn: [String] = []
-    @ObservationIgnored private var visible: Set<String> = []
+    /// The row of each cell in view. When a list replaces another, SwiftUI may have two
+    /// cells for a row at first, and the one that stays isn't the last to be heard of.
+    @ObservationIgnored private var cells: [UUID: String] = [:]
+    private var visible: Set<String> { Set(cells.values) }
     @ObservationIgnored private var asking: Task<Void, Never>?
 
     private static let kept = 120
@@ -82,7 +89,6 @@ private final class ScrollListModel {
     func apply(_ snapshot: ScrollSnapshot) {
         let new = snapshot.rows ?? []
         if key != snapshot.key {
-            visible = []
             key = snapshot.key
             place = nil
             frame = nil
@@ -112,12 +118,12 @@ private final class ScrollListModel {
         return slot
     }
 
-    func appeared(_ row: ScrollRow) {
-        visible.insert(row.id)
-        if row.cover == true, slot(row.id).image == nil { askSoon() }
+    func appeared(_ row: ScrollRow, cell: UUID) {
+        cells[cell] = row.id
+        if row.cover == true, slot(row.id).isWanted { askSoon() }
     }
 
-    func disappeared(_ row: ScrollRow) { visible.remove(row.id) }
+    func disappeared(cell: UUID) { cells[cell] = nil }
 
     /// Once the list has settled for a moment, and for all it shows at once.
     func askSoon() {
@@ -126,7 +132,7 @@ private final class ScrollListModel {
             try? await Task.sleep(for: .milliseconds(60))
             asking = nil
             let wanted = visible.compactMap { id -> (Int, String)? in
-                guard let index = indexes[id], rows[index].cover == true, slot(id).image == nil else { return nil }
+                guard let index = indexes[id], rows[index].cover == true, slot(id).isWanted else { return nil }
                 return (index, id)
             }.sorted { $0.0 < $1.0 }
             guard !wanted.isEmpty else { return }
@@ -149,19 +155,25 @@ private final class ScrollListModel {
     func receive(_ book: ScrollBook, _ image: UIImage?) {
         let slot = slot(book.id)
         slot.book = book
+        slot.isCurrent = true
         guard let image else { return }
         slot.image = image
         drawn.removeAll { $0 == book.id }
         drawn.append(book.id)
+        guard drawn.count > Self.kept else { return }
+        let visible = visible
         while drawn.count > Self.kept, let index = drawn.firstIndex(where: { !visible.contains($0) }) {
             slots[drawn.remove(at: index)]?.image = nil
         }
     }
 
-    /// Books are read and edited while the list is away.
+    /// Books are read and edited while the list is away. What's in view stays until
+    /// it's there anew: its cells hold on to their slots.
     func clear() {
-        slots = [:]
-        drawn = []
+        let visible = visible
+        slots = slots.filter { visible.contains($0.key) }
+        drawn.removeAll { !visible.contains($0) }
+        for slot in slots.values { slot.isCurrent = false }
     }
 }
 
@@ -217,6 +229,7 @@ private struct ScrollButton<Label: View>: View {
     @ViewBuilder let label: Label
     /// A long press ends in a tap too.
     @State private var wasHeld = false
+    @State private var cell = UUID()
 
     var body: some View {
         Button {
@@ -224,23 +237,31 @@ private struct ScrollButton<Label: View>: View {
         } label: {
             label.contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ScrollButtonStyle { wasHeld = false })
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
             wasHeld = true
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             model.send("hold", row)
-            // The finger may lift where the button no longer hears it.
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                wasHeld = false
-            }
         })
         .opacity(row.dim == true ? 0.4 : 1)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(named: "More Options") { model.send("hold", row) }
-        .onAppear { model.appeared(row) }
-        .onDisappear { model.disappeared(row) }
+        .onAppear { model.appeared(row, cell: cell) }
+        .onDisappear { model.disappeared(cell: cell) }
+    }
+}
+
+/// Tells when a finger comes down, which is before any long press.
+private struct ScrollButtonStyle: ButtonStyle {
+    let onPress: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .onChange(of: configuration.isPressed) { _, isPressed in
+                if isPressed { onPress() }
+            }
     }
 }
 
