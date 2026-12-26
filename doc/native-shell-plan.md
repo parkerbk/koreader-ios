@@ -297,8 +297,8 @@ KOReader's file browser stays one tap away (More > File browser) for file
 operations the library doesn't cover, and for plugins that add to it. Bookshelf
 can still be installed and chosen as the start screen by anyone who wants it.
 
-Later, not in this phase: Calibre and OPDS catalogues as shelves, Hardcover, and
-Bookshelf's custom-source API for plugins.
+Added 2026-12-25: Calibre and OPDS catalogues as shelves, and Hardcover (iOS spec
+§10.3). Still later: Bookshelf's custom-source API for plugins.
 
 Size: large.
 
@@ -317,7 +317,8 @@ As built (book details, 2026-12-24):
 - Edit Details (`EditDetails.swift`) changes the cover, title, authors, series,
   genres and description. It writes KOReader's own `custom_metadata.lua` and
   `cover.jpg`, only what differs from the book (`frontend/bookdetails.lua`), so
-  a cleared field goes back to the book's own. These don't sync yet.
+  a cleared field goes back to the book's own. They sync with the reading
+  position (the newest change wins), covers included.
 - Reset asks natively and tells iCloud (`CloudMerge.startOver`): a book without
   settings takes its state from there, and would undo the reset.
 - What's left of the file browser's buttons is in the card's File menu.
@@ -515,9 +516,9 @@ As built:
   X-Ray is in the selection menu; the recaps are in the first tab of More.
 - Holding a single capitalized word that iOS's dictionary doesn't have, and that
   the book never writes in lower case, opens X-Ray instead of an empty dictionary.
-- EPUBs only (anything crengine lays out has X-Ray and the story so far; earlier
-  books have to be EPUBs, which `frontend/epubtext.lua` reads without opening
-  them).
+- X-Ray and the story so far work in anything crengine lays out, and since
+  2026-12-25 in PDFs with text (`frontend/pagedtext.lua`). Earlier books have to
+  be EPUBs (read by `frontend/epubtext.lua` without opening them) or PDFs.
 - About six seconds for each 9,000 characters on a Mac's simulator, so around
   five minutes for a novel the first time. Given larger parts, the model wrote
   about one scene and skipped the others.

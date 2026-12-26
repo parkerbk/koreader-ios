@@ -67,15 +67,15 @@ new device class, to keep the diff against upstream small.
 
 ### 2.1 Sandbox constraints and how they are handled
 
-- **No `fork()`** — `util.runInSubProcess` falls back to running the
-  function inline (base). Anything upstream does "in the background"
-  runs on the UI thread on iOS and can stall the UI. Plugin workers that
-  end with `ffi.C._exit(0)` must not take the app down: `ios_exit.c`
-  overrides `_exit` so it returns while `runInSubProcess` (wrapped in
-  `device/sdl/device.lua`) has an inline child running. In the background
-  that wrapper refuses to run children at all: most make blocking network
-  requests, and iOS kills an app whose main thread stalls 30 seconds there
-  (build 13, a Readest sync, watchdog 0x8BADF00D).
+- **No `fork()`** — `runInSubProcess` runs its work as a coroutine on the main
+  thread (`device/sdl/iossubprocess.lua`). It pauses while iOS does its HTTP
+  requests (`BackgroundHTTP.swift`), so reading goes on. Requests that plugins
+  make directly wait in the run loop, which keeps native screens alive; those
+  with options iOS can't follow still use LuaSocket and block. A login or
+  cookie never follows a redirect to another server. Plugin workers that end
+  with `ffi.C._exit(0)` must not take the app down: `ios_exit.c` overrides it.
+  In the background no children are run at all: iOS kills an app whose main
+  thread stalls 30 seconds there (build 13, watchdog 0x8BADF00D).
 - **Changing container path** — iOS moves the data container on every
   reinstall, so absolute paths in saved settings go stale. At launch
   `ios_loader.m` rewrites the old container UUID in the `.lua` files under
@@ -357,7 +357,12 @@ screen locked. Built as `plugins/readaloud.koplugin` and
 Status: steps 1 to 6 below are in, except Lock Screen cover art. It has only
 run on the simulator, where background speech, page catch-up, and resuming
 after a kill all work. Still to try on a device: the locked screen, Lock Screen
-controls, calls and headphone removal. PDFs aren't started.
+controls, calls and headphone removal.
+
+PDFs (2026-12-25): `frontend/pagedtext.lua` reads a page's words and puts lines and
+paragraphs back together (tests in `spec/unit/pagedtext_spec.lua`), for read aloud,
+X-Ray and recaps. Columns are read one after the other. Scans have no text and
+say so.
 
 Read along (2026-12-24): the word being spoken is marked within its sentence, for
 the system voices (`willSpeakRange`); Kokoro doesn't say where it is, so it marks
@@ -370,7 +375,7 @@ the next one. Starts from the headphones button in the reader's bottom bar, or
 
 Scope:
 
-- Reflowable books (crengine) first. PDFs follow where they have a text layer.
+- Reflowable books (crengine), and PDFs that have a text layer.
   Scanned pages are out of scope, since they would need OCR.
 - `AVSpeechSynthesizer` by default, so it works offline and needs no account.
   Cloud voices are out of scope for this phase.
@@ -519,14 +524,33 @@ the eyes or improves sleep.
   recoloring takes about 1.3 ms more for a full iPad-size page on a Mac.
 - The user has compared the values on their own display, indoors and in sun.
 
+### 10.3 Catalogs and Hardcover (2026-12-25)
+
+- **Catalogs** (`catalogs.lua`, `CatalogViews.swift`): the OPDS plugin's browser
+  without its widget, so both share one list of catalogs. Calibre works through its
+  Content server (`/opds`). A catalog's login only goes to its own server
+  (`catalogorigin.lua`). Books download to `Books/`.
+- **Calibre shelf**: the books in a `metadata.calibre` in the library's folders.
+- **Hardcover** (`Hardcover.swift`, `hardcover.lua`): only books the user links are
+  sent, when they are saved and something changed. What's there already isn't
+  overwritten on linking. Hardcover starts and finishes a read itself when the
+  status changes; progress goes on the unfinished read, in the pages of its edition,
+  and never on the last page, which would mark it as read. What can't be sent waits
+  for the next time the app is opened.
+- Hardcover asks apps for the public to use OAuth, not a pasted key. That needs an
+  app registered with them, and has to be done before this leaves internal testing.
+- Tested against a stand-in server that follows their documentation, not the real one.
+
 ## 11. Open questions
 
 - Does SDL3 on iOS emit `WINDOW_PIXEL_SIZE_CHANGED` reliably on fold /
   unfold, or does the scene get torn down and recreated? If the scene
   is recreated, the lifecycle path (§3) has to rebuild the
   renderer/texture as well.
-- Page browser is off on iOS: `ReaderThumbnail` needs `fork()`. Thumbnails would
-  have to come from a second document instance, or be rendered off-screen.
+- Page browser: solved (2026-12-25) with a native grid, `PagesScreen.swift` and
+  `readernativepages.lua`. The open document draws one small page at a time into a
+  buffer of its own, about 4 ms each, without moving. KOReader's book map is
+  unchanged.
 - Should the version in Storefront's catalog be stable-only on iOS, or
   follow the user's beta setting?
 - Builds 12-14 crashed in the garbage collector because `ios_statvfs.c`

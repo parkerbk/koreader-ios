@@ -28,7 +28,7 @@ Should print something like `/Applications/Xcode.app/.../iPhoneOS<version>.sdk`.
 A free personal team works for personal builds (the resulting app
 expires after 7 days; you re-sign by clicking Run again). A paid Apple
 Developer Program membership ($99/year) gives you a 1-year cert and
-unlocks iCloud Drive containers.
+unlocks iCloud Drive containers. You need an iPhone or iPad on iOS 18 or later.
 
 ### Homebrew packages
 
@@ -37,7 +37,7 @@ Install everything in one command:
 ```sh
 brew install autoconf automake bash binutils cmake coreutils findutils \
     gettext gnu-getopt libtool make meson nasm ninja pkgconf sdl3 \
-    util-linux xcodegen
+    util-linux wget xcodegen
 ```
 
 Then put the GNU versions of `make`/`find`/`getopt`/`flock` ahead of the
@@ -81,20 +81,27 @@ packages.
 ## Build
 
 ```sh
-git clone --recurse-submodules https://github.com/hezi/koreader-ios.git
+git clone --recurse-submodules https://github.com/parkerbk/koreader-ios.git
 cd koreader-ios
+platform/ios/build-sherpa.sh    # the Kokoro speech engine, only needed once
 make TARGET=ios xcodeproj
-open KOReader.xcodeproj
 ```
 
-In Xcode:
+The project uses this fork's team and app IDs, which won't work with your
+Apple account. Change them before opening it:
 
-1. Select the **KOReader** target in the project navigator.
-2. **Signing & Capabilities** tab → check *Automatically manage signing*
-   → pick your Team.
-3. Plug in your iPhone/iPad and trust the Mac when prompted.
-4. Choose your device from the run-destination dropdown.
-5. Hit ⌘R.
+1. In `platform/ios`, replace `com.bparker2003.koreaderios` everywhere with an
+   ID of your own (the app, its widget, the app group and the iCloud container
+   all use it).
+2. Set `DEVELOPMENT_TEAM` in `platform/ios/project.yml` to your team.
+3. With a free Apple account, remove the three iCloud entries from
+   `platform/ios/KOReader.entitlements`. This is untested here.
+4. Run `make TARGET=ios xcodeproj` again. `KOReader.xcodeproj` is made from
+   `project.yml` and not kept in git, so change `project.yml`, not the project.
+
+Then open `KOReader.xcodeproj`, plug in your iPhone or iPad, choose it from the
+run-destination dropdown and hit ⌘R. The first build takes a while, since it
+builds KOReader's libraries too.
 
 The first launch on the device will require trusting your developer
 profile in **Settings → General → VPN & Device Management** on the
@@ -119,8 +126,11 @@ validation.
 
 ## What's actually built
 
-- **One main exec** (`KOReader`) — compiled from `platform/ios/ios_loader.m`
-  + `ios_filepicker.m`, links `libluajit` and `libSDL3`.
+- **One main exec** (`KOReader`) — the Objective-C and Swift files in
+  `platform/ios`: SDL's start-up (`ios_loader.m`), file access, speech, and the
+  SwiftUI screens around the page. Links `libluajit` and `libSDL3`. New files
+  have to be listed in `platform/ios/project.yml`.
+- **A widget extension** — Continue Reading, for the Home and Lock Screen.
 - **One monolithic dylib** (`libkoreader-monolibtic.dylib`) — every
   thirdparty C/C++ library KOReader uses, statically linked into a
   single ~17 MiB shared library so iOS does one dyld load + signature
@@ -133,27 +143,24 @@ validation.
 
 ## Limitations
 
-- **No JIT.** iOS forbids W^X memory pages without a special
-  entitlement. We build LuaJIT in interpreter-only mode. KOReader feels
-  responsive but heavier Lua codepaths (e.g. cover-browser metadata
-  extraction) are slower than on macOS — the cover browser plugin is
-  patched to time-slice extraction across `UIManager` ticks rather than
-  blocking the UI.
-- **PDF reflow (KOPT mode) is disabled.** `libk2pdfopt`'s willuslib
-  helpers call `system()`, which iOS marks as unavailable. We patch
-  those calls to return 0 at build time so the library compiles, but
-  reflow itself is non-functional. Plain PDF rendering via mupdf works.
-- **Background extraction can't fork.** iOS sandboxing rejects
-  `fork()`. `runInSubProcess` runs work inline on the main thread on
-  iOS, with a `mkstemp`-backed file replacing the pipe for callers that
-  need bidirectional communication.
-- **iCloud Drive container** for the app's own folder needs a paid Apple
-  Developer membership. The in-app cloud-folder picker (which can
-  read/browse iCloud Drive, Dropbox, Google Drive, etc. via iOS' native
-  document picker) works on a free personal team.
-- **Simulator builds are untested.** The `IOS_PLATFORM=iphonesimulator`
-  parameter exists in `make/ios.mk` but `base/` would need to be
-  rebuilt against the simulator SDK — we haven't wired up an XCFramework.
+- **No JIT.** iOS forbids writable and executable memory without a special
+  entitlement, so LuaJIT runs as an interpreter. Heavy Lua work is slower than
+  on macOS, and is done in small steps between frames.
+- **No `fork()`.** `runInSubProcess` runs its work as a coroutine on the main
+  thread, which pauses while iOS does its network requests
+  (`frontend/device/sdl/iossubprocess.lua`).
+- **No native code from plugins.** iOS only loads code signed with the app.
+- **iCloud sync** needs a paid Apple Developer membership. Adding folders from
+  Files (iCloud Drive, Dropbox and so on) works with a free account.
+
+## Simulator
+
+`platform/ios/run-simulator.sh <simulator-udid> [archive]` runs the app in the
+simulator, on a Mac with Apple silicon. It takes the libraries from a Release
+archive in `build/` (`KOReader-N.xcarchive`, as `testflight.sh` makes), retags them
+for the simulator, and compiles only the app around them. It uses OpenGL ES,
+because the simulator's Metal driver crashes. Input and layout are like on a
+device, drawing and speed aren't.
 
 ## Troubleshooting
 
@@ -192,12 +199,6 @@ rm -rf base/build/arm64-apple-ios14.0
 make TARGET=ios xcodeproj
 ```
 
-**Cover browser triggers "Start-up of background extraction job failed"**
-
-Shouldn't happen anymore (we patch around it on iOS), but if it does,
-the cover browser is still functional — file browsing works, you just
-won't see embedded cover thumbnails for new books.
-
 **iOS warns about my dev profile when I tap the app icon**
 
 Settings → General → VPN & Device Management → trust your developer
@@ -206,7 +207,7 @@ profile. iOS only asks once per device per Apple ID.
 ## Reporting build issues
 
 If you hit a problem not covered above, open an issue at
-https://github.com/hezi/koreader-ios/issues with:
+https://github.com/parkerbk/koreader-ios/issues with:
 
 - The output of `./platform/ios/check-prereqs.sh`
 - Your macOS + Xcode versions (`sw_vers` + `xcodebuild -version`)

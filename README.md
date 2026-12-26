@@ -23,11 +23,14 @@ It's an unofficial personal project, not made or supported by the KOReader team.
 - Home, Books, Shelves and Search tabs, with shelves by series, author, genre, collection and folder
 - Continue Reading, and the next book in a series you're reading
 - Daily Highlights: a few past highlights from all your books, once a day
+- OPDS catalogs as shelves: browse, search and download from Project Gutenberg, Standard Ebooks or your own calibre
+  Content server. Books that calibre put on the device get a shelf too
 - Edit a book's title, author, series, genres, description or cover without changing its file
 - Open books from Files, Mail, Safari or a share sheet, or add folders from iCloud Drive and other Files providers
 
 ### Reading
 - Native controls for contents, search, bookmarks and highlights, with footnotes and Wikipedia in sheets
+- All pages as a grid of thumbnails, by chapter, with your bookmarks and highlights marked
 - Fonts, text size, margins, page backgrounds and text contrast in one Appearance sheet
 - Literata and Atkinson Hyperlegible included, alongside iOS's fonts, and you can add your own
 - Reading templates that set the colors and text weight for bright rooms, direct sun, long sessions or low light
@@ -39,29 +42,31 @@ It's an unofficial personal project, not made or supported by the KOReader team.
 - Reads with iOS's built-in voices, and marks each word on the page as it's spoken
 - Optional Kokoro voices (English), downloaded in the app. These mark sentences, not words
 - Keeps going with the screen locked, with Lock Screen controls
-- Works with e-books such as EPUB, not PDFs
+- Works with e-books such as EPUB, and with PDFs that have text (not scans)
 
 ### X-Ray and recaps
 - Select a name to see who or what it is, using only the part of the book you've read
 - Get the story so far, or a recap of earlier books in a series
+- Works with e-books and with PDFs that have text
 - Runs on Apple's on-device model, so the book's text stays on your device. Needs iOS 26 or later and Apple Intelligence.
   Answers can be wrong
 
 ### Sync, goals and more
-- iCloud sync for books, reading position, highlights, notes and bookmarks, with no other account
+- iCloud sync for books, reading position, highlights, notes, bookmarks and the details you edit, with no other account
+- [Hardcover](https://hardcover.app): books you link keep their status, progress and rating up to date there. Needs a key
+  from your Hardcover account, which stays in the device's keychain
 - Daily reading goal, streak and statistics
 - Continue Reading widget for the Home and Lock Screen
 - Siri, Shortcuts and Spotlight, and VoiceOver on the page
 - Backup and restore for settings, highlights and statistics (not the books themselves)
 
 ### From KOReader
-EPUB, PDF, DjVu, MOBI, FB2, CBZ and more, plus OPDS catalogs, Calibre, KOReader progress sync and plugins.
+EPUB, PDF, DjVu, MOBI, FB2, CBZ and more, plus calibre wireless, KOReader progress sync and plugins.
 [Storefront](https://github.com/ultimatejimmy/storefront.koplugin) is included for installing plugins and fonts.
 KOReader's [user guide](http://koreader.rocks/user_guide/) covers the rest, though its menus look different here.
 
 ## Known limits
-- **iCloud sync and the widget are new** and have had little testing on real devices. Make a backup before turning sync on.
-- PDF reflow doesn't work on iOS. PDFs otherwise display normally.
+- **iCloud sync, Hardcover and the widget are new** and have had little testing on real devices. Make a backup before turning sync on.
 - Plugins that include their own native code can't load, because iOS only runs code signed with the app.
 - Dictionary lookups use iOS's dictionaries, not KOReader's StarDict ones.
 
